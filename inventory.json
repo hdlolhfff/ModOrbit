@@ -1,0 +1,815 @@
+[
+  {
+    "authors": [
+      "squeek502"
+    ],
+    "filename": "appleskin-fabric-mc1.21.11-3.0.8.jar",
+    "name": "AppleSkin",
+    "url": "https://modrinth.com/mod/EsAfCjCV",
+    "version": "3.0.8+mc1.21.11",
+    "category": "PvP"
+  },
+  {
+    "authors": [
+      "shedaniel"
+    ],
+    "filename": "architectury-19.0.1-fabric.jar",
+    "name": "Architectury",
+    "url": "https://modrinth.com/mod/lhGA9TYQ",
+    "version": "19.0.1",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "ceeden"
+    ],
+    "filename": "bbe-fabric-1.3.4+mc1.21.11.jar",
+    "name": "BBE",
+    "url": "https://modrinth.com/mod/ONZm0H7Y",
+    "version": "1.3.4+mc1.21.11",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Thosea"
+    ],
+    "filename": "BadOptimizations-3.0.1-1.21.10-11.jar",
+    "name": "BadOptimizations",
+    "url": "https://modrinth.com/mod/g96Z4WVZ",
+    "version": "3.0.1",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "leijurv",
+      "Brady"
+    ],
+    "filename": "baritone-standalone-fabric-1.15.0-4-g67ba6869.jar.disabled",
+    "name": "Baritone",
+    "url": "https://github.com/cabaletta/baritone",
+    "version": "1.15.0-4-g67ba6869",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "leijurv",
+      "Brady"
+    ],
+    "filename": "baritone-meteor-1.21.11.jar",
+    "name": "Baritone",
+    "url": "https://www.curseforge.com/projects/1499181",
+    "version": "1.21.11-SNAPSHOT",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "cqb13"
+    ],
+    "filename": "baritone-controller-0.1.8.jar.disabled",
+    "name": "Baritone Controller",
+    "url": "https://www.curseforge.com/projects/1717862",
+    "version": "0.1.8",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "cominixo",
+      "TreyRuffy"
+    ],
+    "filename": "BetterF3-17.0.0-Fabric-1.21.11.jar",
+    "name": "BetterF3",
+    "url": "https://modrinth.com/mod/8shC1gFX",
+    "version": "17.0.0",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "enjarai"
+    ],
+    "filename": "cicada-lib-0.14.3+1.21.9-1.21.10.jar",
+    "name": "CICADA",
+    "url": "https://modrinth.com/mod/IwCkru1D",
+    "version": "0.14.3+1.21.9-1.21.10",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "1024_byteeeee ..."
+    ],
+    "filename": "carpet-ams-addition-v26.4-mc1.21.11.jar",
+    "name": "Carpet AMS Addition",
+    "url": "https://modrinth.com/mod/q4fx1eTg",
+    "version": "26.4",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "gnembon, ..."
+    ],
+    "filename": "fabric-carpet-1.21.11-1.4.194+v251223.jar",
+    "name": "Carpet Mod",
+    "url": "https://modrinth.com/mod/TQTTVgYE",
+    "version": "1.4.194+v251223",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "fcsailboat",
+      "1024_byteeeee",
+      "wendavid552",
+      "liuyuexiaoyu1"
+    ],
+    "filename": "carpet-org-addition-mc1.21.11-v1.41.8-2612072112.jar",
+    "name": "Carpet Org Addition",
+    "url": "https://modrinth.com/mod/L0bOPIqR",
+    "version": "1.41.8",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "Fallen_Breath ..."
+    ],
+    "filename": "carpet-tis-addition-v1.85.2-mc1.21.11.jar",
+    "name": "Carpet TIS Addition",
+    "url": "https://modrinth.com/mod/jE0SjGuf",
+    "version": "1.85.2",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "shedaniel"
+    ],
+    "filename": "cloth-config-21.11.169-fabric.jar",
+    "name": "Cloth Config v20",
+    "url": "https://modrinth.com/mod/9s6osm5g",
+    "version": "21.11.169",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Rick South"
+    ],
+    "filename": "collective-1.21.11-8.32.jar",
+    "name": "Collective",
+    "url": "https://modrinth.com/mod/e0M1UDsY",
+    "version": "8.32",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "RelativityMC",
+      "ishland"
+    ],
+    "filename": "c2me-fabric-mc1.21.11-0.4.0-alpha.0.28.jar",
+    "name": "Concurrent Chunk Management Engine",
+    "url": "https://modrinth.com/mod/VSNURh3q",
+    "version": "0.4.0-alpha.0.28+1.21.11",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "PepperCode1"
+    ],
+    "filename": "continuity-3.0.1-beta.1+1.21.11.jar",
+    "name": "Continuity",
+    "url": "https://modrinth.com/mod/1IjD5062",
+    "version": "3.0.1-beta.1+1.21.11",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "enjarai"
+    ],
+    "filename": "do_a_barrel_roll-fabric-3.8.3+1.21.11.jar",
+    "name": "Do a Barrel Roll",
+    "url": "https://modrinth.com/mod/6FtRfnLg",
+    "version": "3.8.3",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Rick South"
+    ],
+    "filename": "doubledoors-1.21.11-7.2.jar",
+    "name": "Double Doors",
+    "url": "https://modrinth.com/mod/JrvR9OHr",
+    "version": "7.2",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "SuperMartijn642"
+    ],
+    "filename": "durabilitytooltip-1.2.0-fabric-mc1.21.11.jar",
+    "name": "Durability Tooltip",
+    "url": "https://modrinth.com/mod/smUP7V3r",
+    "version": "1.2.0",
+    "category": "PvP"
+  },
+  {
+    "authors": [
+      "NotRyken"
+    ],
+    "filename": "effecttimerplus-fabric-2.2.7+1.21.11.jar",
+    "name": "EffectTimerPlus",
+    "url": "https://modrinth.com/mod/JIUF2Wb5",
+    "version": "2.2.7+1.21.11",
+    "category": "PvP"
+  },
+  {
+    "authors": [
+      "Cookie_n00b",
+      "RazrCraft",
+      "TheMegax",
+      "simonlourson"
+    ],
+    "filename": "fabric-elytra-autopilot-1.21.9-3.3.1.jar",
+    "name": "Elytra AutoPilot",
+    "url": "https://modrinth.com/mod/BS28IdgO",
+    "version": "3.3.1",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "tr7zw"
+    ],
+    "filename": "entityculling-fabric-1.12.3-mc1.21.11.jar",
+    "name": "EntityCulling",
+    "url": "https://modrinth.com/mod/NNAgCjsB",
+    "version": "1.12.3",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "FabricMC"
+    ],
+    "filename": "fabric-api-0.141.7+1.21.11.jar",
+    "name": "Fabric API",
+    "url": "https://modrinth.com/mod/P7dR8mSH",
+    "version": "0.141.7+1.21.11",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "FabricMC"
+    ],
+    "filename": "fabric-language-kotlin-1.14.4+kotlin.2.5.0.jar",
+    "name": "Fabric Language Kotlin",
+    "url": "https://modrinth.com/mod/Ha28R6CL",
+    "version": "1.14.4+kotlin.2.5.0",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Rakambda"
+    ],
+    "filename": "FallingTree-1.21.11-1.21.11.3.jar",
+    "name": "FallingTree",
+    "url": "https://modrinth.com/mod/Fb4jn8m6",
+    "version": "1.21.11.3",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "malte0811"
+    ],
+    "filename": "ferritecore-8.2.0-fabric.jar",
+    "name": "FerriteCore",
+    "url": "https://modrinth.com/mod/uXXizFIs",
+    "version": "8.2.0",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "Octol1ttle",
+      "makuraslvt"
+    ],
+    "filename": "flightassistant-fabric-3.1.0-alpha.2+mc1.21.11.jar",
+    "name": "FlightAssistant",
+    "url": "https://modrinth.com/mod/CWqLEOPt",
+    "version": "3.1.0-alpha.2",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "Fuzs"
+    ],
+    "filename": "ForgeConfigAPIPort-v21.11.1-mc1.21.11-Fabric.jar",
+    "name": "Forge Config API Port",
+    "url": "https://modrinth.com/mod/ohNO6lps",
+    "version": "21.11.1",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Rick South"
+    ],
+    "filename": "fullbrightnesstoggle-1.21.11-4.5.jar",
+    "name": "Full Brightness Toggle",
+    "url": "https://modrinth.com/mod/aEK1KhsC",
+    "version": "4.5",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "Adubbz"
+    ],
+    "filename": "GlitchCore-fabric-1.21.11-21.11.0.4.jar",
+    "name": "GlitchCore",
+    "url": "https://modrinth.com/mod/s3dmwKy5",
+    "version": "21.11.0.4",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "RK_01"
+    ],
+    "filename": "ImmediatelyFast-Fabric-1.14.4+1.21.11.jar",
+    "name": "ImmediatelyFast",
+    "url": "https://modrinth.com/mod/5ZwdcRci",
+    "version": "1.14.4+1.21.11",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "xBackpack"
+    ],
+    "filename": "infchathistory-0.0.3.jar",
+    "name": "Inf Chat History",
+    "url": "https://modrinth.com/mod/vnAMuzI9",
+    "version": "0.0.3",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "decce"
+    ],
+    "filename": "Ixeris-4.7.1+1.21.11-fabric.jar",
+    "name": "Ixeris",
+    "url": "https://modrinth.com/mod/p8RJPJIC",
+    "version": "4.7.1+1.21.11-fabric",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "JellySquid",
+      "2No2Name"
+    ],
+    "filename": "lithium-fabric-0.21.4+mc1.21.11.jar",
+    "name": "Lithium",
+    "url": "https://modrinth.com/mod/gvQqBUqZ",
+    "version": "0.21.4+mc1.21.11",
+    "category": "FPS"
+  },
+  {
+    "filename": "LowOnFire v1.21.11§8.zip",
+    "name": "Low On Fire",
+    "url": "https://modrinth.com/mod/RRxvWKNC",
+    "version": "vWFpZjNP",
+    "category": "PvP"
+  },
+  {
+    "authors": [
+      "masa"
+    ],
+    "filename": "malilib-fabric-1.21.11-0.27.21.jar",
+    "name": "MaLiLib",
+    "url": "https://modrinth.com/mod/GcWjdA9I",
+    "version": "0.27.21",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "MineGame159",
+      "squidoodly",
+      "seasnail"
+    ],
+    "filename": "meteor-client-1.21.11-86.jar.disabled",
+    "name": "Meteor Client",
+    "url": "https://www.curseforge.com/projects/1724293",
+    "version": "1.21.11-86",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "Cloudburst",
+      "StormyBytes"
+    ],
+    "filename": "meteor-rejects-addon-0.3.jar.disabled",
+    "name": "Meteor Rejects",
+    "version": "0.3",
+    "category": "Hacks",
+    "url": ""
+  },
+  {
+    "authors": [
+      "Neki_play"
+    ],
+    "filename": "meteor-plus-1.21.11_1.0.9.5.jar.disabled",
+    "name": "Meteor+",
+    "url": "https://github.com/MeteorClientPlus/MeteorPlus",
+    "version": "1.21.11_1.0.9.5",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "Gaming32"
+    ],
+    "filename": "mod-loading-screen-1.0.5.jar",
+    "name": "Mod Loading Screen",
+    "url": "https://modrinth.com/mod/xAGJ6rQS",
+    "version": "1.0.5",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Prospector",
+      "haykam821",
+      "gniftygnome",
+      "TerraformersMC"
+    ],
+    "filename": "modmenu-17.1.0-beta.2.jar",
+    "name": "Mod Menu",
+    "url": "https://modrinth.com/mod/mOgUt4GM",
+    "version": "17.1.0-beta.2",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "embeddedt"
+    ],
+    "filename": "modernfix-5.26.3-build.2.jar",
+    "name": "ModernFix",
+    "url": "https://modrinth.com/mod/TjSm1wrD",
+    "version": "5.26.3-build.2",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "FX - PR0CESS, 1Foxy2"
+    ],
+    "filename": "moreculling-fabric-1.21.11-1.6.2.jar",
+    "name": "More Culling",
+    "url": "https://modrinth.com/mod/51shyZVL",
+    "version": "1.6.2",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "Ivan Molodetskikh (YaLTeR)"
+    ],
+    "filename": "MouseTweaks-fabric-mc1.21.11-2.30.jar",
+    "name": "Mouse Tweaks",
+    "url": "https://modrinth.com/mod/aC3cM3Vq",
+    "version": "2.30",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Aizistral"
+    ],
+    "filename": "NoChatReports-FABRIC-MC1.21.11-v2.18.3.jar",
+    "name": "No Chat Reports",
+    "url": "https://modrinth.com/mod/qQyHxfxd",
+    "version": "1.21.11-v2.18.3",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Space Walker"
+    ],
+    "filename": "no-resource-pack-warnings-1.4.0.jar",
+    "name": "No Resource Pack Warnings",
+    "url": "https://modrinth.com/mod/6xKUDQcB",
+    "version": "1.4.0",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "MC_Clip"
+    ],
+    "filename": "orbitalstrike+1.21.11-1.0.19.jar",
+    "name": "OrbitalStrike+",
+    "url": "https://modrinth.com/mod/C5ECgibq",
+    "version": "1.0.19",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "Fuzs"
+    ],
+    "filename": "OverflowingBars-v21.11.0-mc1.21.11-Fabric.jar",
+    "name": "Overflowing Bars",
+    "url": "https://modrinth.com/mod/XD7XOrAF",
+    "version": "21.11.0",
+    "category": "PvP"
+  },
+  {
+    "authors": [
+      "TonimatasDEV"
+    ],
+    "filename": "packetfixer-fabric-3.3.5-1.21.11.jar",
+    "name": "Packet Fixer",
+    "url": "https://modrinth.com/mod/c7m1mi73",
+    "version": "3.3.5",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Patbox"
+    ],
+    "filename": "placeholder-api-2.8.2+1.21.10.jar",
+    "name": "Placeholder API",
+    "url": "https://modrinth.com/mod/eXts2L7r",
+    "version": "2.8.2+1.21.10",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Zigy",
+      "dima_dencep"
+    ],
+    "filename": "PlayerAnimationLibFabric-1.1.13+mc.1.21.11.jar",
+    "name": "Player Animation Library",
+    "url": "https://modrinth.com/mod/ha1mEyJS",
+    "version": "1.1.13+mc.1.21.11",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Fuzs"
+    ],
+    "filename": "PuzzlesLib-v21.11.13-mc1.21.11-Fabric.jar",
+    "name": "Puzzles Lib",
+    "url": "https://modrinth.com/mod/QAGBst4M",
+    "version": "21.11.13",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "FlashyReese"
+    ],
+    "filename": "reeses-sodium-options-fabric-2.2.9+mc1.21.11.jar",
+    "name": "Reese's Sodium Options",
+    "url": "https://modrinth.com/mod/Bh37bMuy",
+    "version": "2.2.9+mc1.21.11",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "dima_dencep"
+    ],
+    "filename": "rrlsFabric-5.1.15+mc.1.21.11.jar",
+    "name": "Remove Reloading Screen",
+    "url": "https://modrinth.com/mod/ZP7xHXtw",
+    "version": "5.1.15+mc.1.21.11",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "OneSaw"
+    ],
+    "filename": "removewardeneffect-0.0.2-1.21.9FB.jar",
+    "name": "Remove Warden Darkness",
+    "url": "https://modrinth.com/mod/TsB0rgEK",
+    "version": "0.0.2-1.21.9",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "DeDiamondPro"
+    ],
+    "filename": "Resourcify (1.21.11-fabric)-1.8.8.jar",
+    "name": "Resourcify",
+    "url": "https://modrinth.com/mod/RLzHAoZe",
+    "version": "1.8.8",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "MisterPeModder"
+    ],
+    "filename": "shulkerboxtooltip-fabric-5.2.16+1.21.11.jar",
+    "name": "Shulker Box Tooltip",
+    "url": "https://modrinth.com/mod/2M01OLQq",
+    "version": "5.2.16+1.21.11",
+    "category": "PvP"
+  },
+  {
+    "authors": [
+      "jakobkmar",
+      "_F0X"
+    ],
+    "filename": "silk-all-1.11.5.jar",
+    "name": "Silk (All modules)",
+    "url": "https://modrinth.com/mod/aTaCgKLW",
+    "version": "1.11.5",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "SlovakSmileSK"
+    ],
+    "filename": "smoothscroll-2.6.7.jar",
+    "name": "Smooth Scroll",
+    "url": "https://modrinth.com/mod/CllP7wW0",
+    "version": "2.6.7",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Schauweg, Riflusso"
+    ],
+    "filename": "smoothswapping-0.9.8-1.21.11-fabric.jar",
+    "name": "Smooth Swapping",
+    "url": "https://modrinth.com/mod/ydZic5r4",
+    "version": "0.9.8",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Ezzenix"
+    ],
+    "filename": "smoothgui-fabric-2.1.1+mc1.21.11.jar",
+    "name": "SmoothGui",
+    "url": "https://modrinth.com/mod/j6yrZogB",
+    "version": "2.1.1",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "treegfx"
+    ],
+    "filename": "smoothhud-1.3.2-1.21.6+.jar",
+    "name": "SmoothHud",
+    "url": "https://modrinth.com/mod/wZNh7SDS",
+    "version": "1.3.2",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "JellySquid (jellysquid3)"
+    ],
+    "filename": "sodium-fabric-0.8.15+mc1.21.11.jar",
+    "name": "Sodium",
+    "url": "https://modrinth.com/mod/AANobbMI",
+    "version": "0.8.15+mc1.21.11",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "FlashyReese"
+    ],
+    "filename": "sodium-extra-fabric-0.9.6+mc1.21.11.jar",
+    "name": "Sodium Extra",
+    "url": "https://modrinth.com/mod/PtjYWJkn",
+    "version": "0.9.6+mc1.21.11",
+    "category": "FPS"
+  },
+  {
+    "authors": [
+      "SuperMartijn642"
+    ],
+    "filename": "supermartijn642configlib-1.1.8-fabric-mc1.21.11.jar",
+    "name": "SuperMartijn642's Config Library",
+    "url": "https://modrinth.com/mod/LN9BxssP",
+    "version": "1.1.8",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "ljfa"
+    ],
+    "filename": "tntutils-fabric-1.21.11-2.0.5.jar",
+    "name": "TNTUtils",
+    "url": "https://modrinth.com/mod/rynRpwv0",
+    "version": "1.21.11-2.0.5",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "Rick South"
+    ],
+    "filename": "treeharvester-1.21.11-9.3.jar",
+    "name": "Tree Harvester",
+    "url": "https://modrinth.com/mod/abooMhox",
+    "version": "9.3",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Miraculixx, Max Bossing"
+    ],
+    "filename": "veinminer-fabric-2.14.1+1.21.11.jar",
+    "name": "Veinminer",
+    "url": "https://modrinth.com/mod/OhduvhIc",
+    "version": "2.14.1",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "Florian Reuth (EnZaXD)",
+      "RK_01"
+    ],
+    "filename": "ViaFabricPlus-4.4.15.jar",
+    "name": "ViaFabricPlus",
+    "url": "https://modrinth.com/mod/rIC2XJV4",
+    "version": "4.4.15",
+    "category": "Hacks"
+  },
+  {
+    "authors": [
+      "cassiancc"
+    ],
+    "filename": "villager-trading-plus-1.3.0+1.21.11-fabric.jar",
+    "name": "Villager Trading Plus",
+    "url": "https://modrinth.com/mod/fRhq4ueb",
+    "version": "1.3.0+1.21.11",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "EngineHub"
+    ],
+    "filename": "worldedit-mod-7.4.2.jar",
+    "name": "WorldEdit",
+    "url": "https://modrinth.com/mod/1u6JkXh5",
+    "version": "7.4.2+7450-eb8e82c",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "lahwran",
+      "yetanotherx",
+      "Mumfrey",
+      "TomyLobo",
+      "mikroskeem"
+    ],
+    "filename": "WorldEditCUI-1.21.11+01.jar",
+    "name": "WorldEditCUI",
+    "url": "https://modrinth.com/mod/NSLJJooQ",
+    "version": "1.21.11+01",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "isXander"
+    ],
+    "filename": "yet_another_config_lib_v3-3.8.2+1.21.11-fabric.jar",
+    "name": "YetAnotherConfigLib",
+    "url": "https://modrinth.com/mod/1eAoo2KR",
+    "version": "3.8.2+1.21.11-fabric",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "isXander"
+    ],
+    "filename": "zoomify-2.15.2+1.21.11.jar",
+    "name": "Zoomify",
+    "url": "https://modrinth.com/mod/w7ThoJFB",
+    "version": "2.15.2+1.21.11",
+    "category": "PvP"
+  },
+  {
+    "authors": [
+      "skyevg"
+    ],
+    "filename": "e4mc-fabric-6.2.3.jar",
+    "name": "e4mc",
+    "url": "https://modrinth.com/mod/qANg5Jrr",
+    "version": "6.2.3",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "Mirinimi"
+    ],
+    "filename": "libIPN-fabric-1.21.11-6.6.3.jar",
+    "name": "libIPN",
+    "url": "https://modrinth.com/mod/onSQdWhM",
+    "version": "6.6.3",
+    "category": "QoL"
+  },
+  {
+    "authors": [
+      "BerdinskiyBear",
+      "uku"
+    ],
+    "filename": "ukus-armor-hud-0.10.2+mc1.21.11.jar",
+    "name": "uku's Armor HUD",
+    "url": "https://modrinth.com/mod/wF189hn9",
+    "version": "0.10.2+mc1.21.11",
+    "category": "PvP"
+  },
+  {
+    "authors": [
+      "uku"
+    ],
+    "filename": "ukulib-1.10.2+1.21.11.jar",
+    "name": "ukulib",
+    "url": "https://modrinth.com/mod/Y8uFrUil",
+    "version": "1.10.2+1.21.11",
+    "category": "QoL"
+  }
+]
