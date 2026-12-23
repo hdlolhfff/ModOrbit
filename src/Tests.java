@@ -174,7 +174,7 @@ class Tests extends Installer{
                     blocked(()->r.resolve("demo",""),"wrong loader or game");
                 }
             }
-            check(inventory().size()==61&&inventory().stream().allMatch(m->CATEGORIES.contains(m.str("category"))&&!m.str("filename").endsWith(".disabled")),"inventory");
+            check(inventory().size()==60&&inventory().stream().allMatch(m->CATEGORIES.contains(m.str("category"))&&!m.str("filename").endsWith(".disabled")),"inventory");
             check(Json.parse("\uFEFF{\"id\":\"sample\"}").str("id").equals("sample"),"UTF-8 BOM");
             check(OneClient.usesClusterMods("0.15.0")&&!OneClient.usesClusterMods("0.9.0"),"OneClient mods layout");
             check(Target.isSupportedGame("26.4.1")&&!Target.isSupportedGame("1.8.9"),"supported releases");
@@ -182,6 +182,7 @@ class Tests extends Installer{
             check(target.game().equals("1.20")&&target.loader().equals("fabric")&&target.javaVersion().equals("17.0.10"),"Prism");
             UpdateTests.run(base);
             LoaderTests.run(base);
+            ExclusionTests.run(base);
             System.out.println("PASS "+checks+" checks");
         }finally{
             try(var paths=Files.walk(base)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.delete(p);}

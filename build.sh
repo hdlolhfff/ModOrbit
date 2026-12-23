@@ -26,6 +26,6 @@ if [ -n "${MODORBIT_DEFAULTS_DIR:-}" ]; then
 fi
 cp "$scratch/input/ModOrbit.jar" dist/ModOrbit.jar
 if [ "${1:-}" = "package" ]; then
-  "${jdkbin}jpackage" --type app-image --name ModOrbit --app-version 2.1 --input "$scratch/input" --main-jar ModOrbit.jar \
+  "${jdkbin}jpackage" --type app-image --name ModOrbit --app-version 2.2 --input "$scratch/input" --main-jar ModOrbit.jar \
     --dest "${2:-packages}" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED"
 fi

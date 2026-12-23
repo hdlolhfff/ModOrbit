@@ -1,9 +1,9 @@
-name: Build ModOrbit 2.1 with reviewed Desktop defaults
+name: Build ModOrbit 2.2 with reviewed Desktop defaults
 
 on:
   push:
     branches:
-      - 'release/2.1-personal'
+      - 'release/2.2-personal'
 
 permissions: {}
 
@@ -21,17 +21,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $runs = gh api --method GET "repos/$env:GITHUB_REPOSITORY/actions/workflows/windows-2.1.yml/runs" -f 'branch=release/2.1' -f "head_sha=$env:GITHUB_SHA" -f 'event=push' -f 'status=success' -f 'per_page=100' --jq '.workflow_runs'
+          $runs = gh api --method GET "repos/$env:GITHUB_REPOSITORY/actions/workflows/windows-2.2.yml/runs" -f 'branch=release/2.2' -f "head_sha=$env:GITHUB_SHA" -f 'event=push' -f 'status=success' -f 'per_page=100' --jq '.workflow_runs'
           if ($LASTEXITCODE -ne 0) { throw 'Could not verify the fixture workflow run.' }
           $verified = $runs | ConvertFrom-Json | Where-Object {
-            $_.head_sha -ceq $env:GITHUB_SHA -and $_.head_branch -ceq 'release/2.1' -and
+            $_.head_sha -ceq $env:GITHUB_SHA -and $_.head_branch -ceq 'release/2.2' -and
             $_.event -ceq 'push' -and $_.conclusion -ceq 'success'
           }
-          if (!$verified) { throw 'This exact commit needs a successful release/2.1 fixture push run first.' }
+          if (!$verified) { throw 'This exact commit needs a successful release/2.2 fixture push run first.' }
 
   windows:
     needs: verify-fixture
-    environment: modorbit-personal-2-1
+    environment: modorbit-personal-2-2
     runs-on: windows-2025
     timeout-minutes: 20
     permissions:
@@ -58,7 +58,7 @@ jobs:
       - name: Save tested personal packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ModOrbit-2.1-Windows-x64
+          name: ModOrbit-2.2-Windows-x64
           path: ${{ steps.build.outputs.assets }}
           if-no-files-found: error
           retention-days: 1

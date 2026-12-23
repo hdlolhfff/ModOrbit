@@ -62,10 +62,50 @@ class Resolver {
         return u.substring(u.lastIndexOf('/')+1);
     }
     static final List<String> CATEGORIES=List.of("FPS","PvP","QoL");
+    static final String BAD_OPTIMIZATIONS_PROJECT="g96Z4WVZ";
+    static final String BAD_OPTIMIZATIONS_MOD="badoptimizations";
     // These retired catalog projects must also stay out of transitive downloads.
     static final Set<String> EXCLUDED_PROJECTS=Set.of(
         "q4fx1eTg","TQTTVgYE","L0bOPIqR","jE0SjGuf","BS28IdgO","CWqLEOPt",
         "aEK1KhsC","C5ECgibq","TsB0rgEK","rynRpwv0","OhduvhIc","rIC2XJV4");
+    static void requireAllowedProject(String project)throws IOException{
+        valid(project);
+        if(BAD_OPTIMIZATIONS_PROJECT.equals(project)||BAD_OPTIMIZATIONS_MOD.equalsIgnoreCase(project))
+            throw skip("BadOptimizations is excluded from ModOrbit.");
+        if(EXCLUDED_PROJECTS.contains(project))throw skip("Excluded project.");
+    }
+    static void requireAllowedRequirements(List<Need> required)throws IOException{
+        for(Need need:required)requireAllowedProject(need.id());
+    }
+    static void requireAllowedFile(FileSpec file)throws IOException{
+        requireAllowedProject(file.id());
+        requireAllowedRequirements(file.needs());
+    }
+    final byte[] downloadArtifact(String project,String version,String url)throws IOException{
+        requireAllowedProject(project);
+        valid(version);
+        URI uri;
+        try{uri=new URI(url);}
+        catch(URISyntaxException ex){throw skip("Invalid Modrinth download URL");}
+        String[] path=Objects.toString(uri.getPath(),"").split("/",-1);
+        if(!"https".equals(uri.getScheme())||!"cdn.modrinth.com".equals(uri.getHost())||
+            uri.getUserInfo()!=null||uri.getPort()!=-1||uri.getQuery()!=null||uri.getFragment()!=null||
+            path.length!=6||!path[1].equals("data")||!path[3].equals("versions")||
+            !path[5].matches("[^\\\\%\\p{Cntrl}]+[.]jar"))
+            throw skip("Unverified Modrinth download URL");
+        requireAllowedProject(path[2]);
+        if(!project.equals(path[2])||!version.equals(path[4]))
+            throw skip("Modrinth download does not match the verified project and release");
+        return fetchArtifact(url);
+    }
+    byte[] fetchArtifact(String url)throws IOException{
+        var request=(HttpURLConnection)connection(url);
+        request.setInstanceFollowRedirects(false);
+        try{
+            if(request.getResponseCode()!=200)throw skip("Modrinth download returned HTTP "+request.getResponseCode());
+            return readResponse(request,LIMIT);
+        }finally{request.disconnect();}
+    }
     static IOException skip(String reason){return new IOException(reason);}
     static String valid(String id)throws IOException{
         if(!id.matches("[a-zA-Z0-9_-]+"))throw skip("Missing or unsafe project ID");
@@ -73,11 +113,16 @@ class Resolver {
     }
     Map<String,String> aliases=new HashMap<>();
     String canonical(String input)throws IOException{
-        if(aliases.containsKey(input))return aliases.get(input);
+        requireAllowedProject(input);
+        if(aliases.containsKey(input)){
+            String key=aliases.get(input);
+            requireAllowedProject(key);
+            return key;
+        }
         Json project=Json.parse(read(MR+"project/"+valid(input)));
         String key=valid(project.str("id"));
         if(project.str("client_side").equals("unsupported"))throw skip("Project does not support the Minecraft client");
-        if(EXCLUDED_PROJECTS.contains(key))throw skip("Project is excluded from this catalog");
+        requireAllowedProject(key);
         if(!input.equals(key)&&!input.equalsIgnoreCase(project.str("slug")))throw skip("Project mismatch");
         aliases.put(input,key);
         aliases.put(key,key);
@@ -103,6 +148,8 @@ class Resolver {
                 if(!hash.matches("[0-9a-f]{128}"))continue;
                 Dependencies deps=dependencies(v);
                 List<Need> required=deps.required(), incompatible=deps.incompatible();
+                try{requireAllowedRequirements(required);}
+                catch(IOException ex){unavailable=" requires an excluded dependency ("+ex.getMessage()+")";continue versions;}
                 // Only discard this candidate. Never mark a project globally
                 // unsupported because another mod asks for an impossible pin.
                 if(checkPins)for(Need dep:required)if(!dep.pin.isEmpty()){
@@ -128,9 +175,9 @@ class Resolver {
             var entries=Json.parse(new String(in.readAllBytes(),UTF_8)).list();
             for(Json entry:entries){
                 if(!CATEGORIES.contains(entry.str("category")) ||
-                    !entry.str("url").matches("https://modrinth[.]com/mod/[a-zA-Z0-9_-]+") ||
-                    EXCLUDED_PROJECTS.contains(id(entry)))
+                    !entry.str("url").matches("https://modrinth[.]com/mod/[a-zA-Z0-9_-]+"))
                     throw skip("Unexpected project in bundled inventory");
+                requireAllowedProject(id(entry));
             }
             return entries;
         }
@@ -140,7 +187,9 @@ class Resolver {
     void add(String id,String pin){
         if(files.containsKey(id))return;
         try{
+            requireAllowedProject(id);
             var f=resolve(id,pin);
+            requireAllowedFile(f);
             failed.remove(id);failed.remove(f.id);
             files.putIfAbsent(f.id,f);
             for(var dep:f.needs)add(dep.id,dep.pin);
@@ -157,7 +206,8 @@ class Resolver {
             for(var f:List.copyOf(files.values()))for(var n:f.needs){
                 var other=files.get(n.id);
                 if(other==null||(!n.pin.isEmpty()&&!other.version.equals(n.pin))){
-                    reject(f,"Missing dependency "+n.id+" "+n.pin);changed=true;break;
+                    String reason=failed.get(n.id);
+                    reject(f,"Missing dependency "+n.id+" "+n.pin+(reason==null?"":" ("+reason+")"));changed=true;break;
                 }
             }
         }while(changed);

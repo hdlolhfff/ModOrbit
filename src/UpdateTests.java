@@ -20,7 +20,7 @@ class UpdateTests {
             matched.keySet().retainAll(hashes);
             return matched;
         }
-        @Override byte[] download(String url)throws IOException{
+        @Override byte[] fetchArtifact(String url)throws IOException{
             downloads++;
             byte[] data=payload.get(url);
             if(data==null)throw new IOException("Missing synthetic download");
@@ -39,7 +39,7 @@ class UpdateTests {
             cache.put(MR+"project/"+project+"/version","["+String.join(",",releases)+"]");
         }
         String release(String project,String id,String date,String game,String loader,byte[] data,String dependencies)throws Exception{
-            String url="https://cdn.modrinth.com/"+project+"/"+id+".jar";
+            String url="https://cdn.modrinth.com/data/"+project+"/versions/"+id+"/"+id+".jar";
             payload.put(url,data);
             return """
                 {"project_id":"%s","id":"%s","date_published":"%sT00:00:00Z","version_type":"release",
@@ -67,6 +67,21 @@ class UpdateTests {
         return feed.changes.stream().map(ModUpdates.Change::file).toList();
     }
     static void run(Path base)throws Exception{
+        Target excludedTarget=target(base.resolve("excluded-update"));
+        byte[] excludedOld=mod("local_fixture","1.0"), ordinaryOld=mod("ordinary_fixture","1.0");
+        Path excludedJar=localJar(excludedTarget.mods(),"renamed.jar",excludedOld);
+        Path ordinaryJar=localJar(excludedTarget.mods(),"ordinary.jar",ordinaryOld);
+        try(var feed=new Feed(excludedTarget,new ArrayList<>())){
+            feed.latest("g96Z4WVZ",excludedOld,mod("local_fixture","2.0"));
+            feed.project("ORDINARY",ordinaryOld,feed.release("ORDINARY","new","2025-02-01",
+                "1.20","fabric",mod("ordinary_fixture","2.0"),
+                "[{\"dependency_type\":\"required\",\"project_id\":\"g96Z4WVZ\"}]"));
+            feed.prepare(new UpdateOwnership("",false,Map.of(),Map.of(),Map.of(),List.of()));
+            Tests.check(feed.changes.isEmpty()&&feed.downloads==0&&status(feed,"renamed.jar","BadOptimizations")&&
+                status(feed,"ordinary.jar","BadOptimizations"),"excluded update and dependent update stop before download");
+            Tests.check(Arrays.equals(Files.readAllBytes(excludedJar),excludedOld)&&
+                Arrays.equals(Files.readAllBytes(ordinaryJar),ordinaryOld),"update exclusion preserves both originals");
+        }
         var linked=new UpdateOwnership("linked",true,Map.of(
             "ordinary.jar",new UpdateOwnership.Link("","", "",true,false),
             "wanted.jar",new UpdateOwnership.Link("","","PROJECT1",true,false),
@@ -148,7 +163,7 @@ class UpdateTests {
                 feed.release("BADSIDES","other","2025-03-01","1.20.1","fabric",mod("side","2.1"),"[]"));
             feed.latest("q4fx1eTg",excluded,mod("retired","2.0"));
             feed.latest("BADHASH1",badHash,mod("badhash","2.0"));
-            feed.payload.put("https://cdn.modrinth.com/BADHASH1/new.jar",new byte[]{42});
+            feed.payload.put("https://cdn.modrinth.com/data/BADHASH1/versions/new/new.jar",new byte[]{42});
             feed.latest("SAMEVER1",sameVersion,Tests.versionedJar("same","1.0",",\"name\":\"Different build\""));
             feed.latest("LIBRARY1",pin,mod("library","2.0"));
             feed.project("TWINHASH",hashTwin,feed.release("TWINHASH","second-old","2025-01-02","1.20","fabric",hashTwin,"[]"));
@@ -208,6 +223,13 @@ class UpdateTests {
         Tests.check(review.contains("bundle.jar   /   OneClient bundle")&&review.contains("override.jar   /   OneClient override lock")&&
             review.contains("wanted.jar   /   Required by added modpack"),"read-only managed review names owners");
         try(var feed=new Feed(target,new ArrayList<>())){
+            Path staged=Files.write(feed.stage.resolve("injected.jar"),replacement);
+            var file=new UpdateFiles.Replacement(jar.getFileName().toString(),hash(original),staged,hash(replacement));
+            feed.changes.add(new ModUpdates.Change(file,"1.0","2.0","injected.jar",
+                Installer.inspect(staged,feed.loader,feed.game),Json.parse("{\"project_id\":\"g96Z4WVZ\"}")));
+            try{feed.apply();throw new AssertionError("Excluded update was applied");}
+            catch(IOException ex){Tests.check(ex.getMessage().contains("BadOptimizations"),"apply checks excluded project identity");}
+            feed.changes.clear();
             feed.latest("FIXTURE1",original,replacement);
             feed.latest("MANAGED2",managed,mod("managed","2.0"));
             feed.latest("OVERRIDE",override,mod("override","2.0"));
@@ -230,4 +252,5 @@ class UpdateTests {
         }
         System.out.println("PASS isolated OneClient preview and apply");
     }
+
 }

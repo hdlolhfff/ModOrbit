@@ -134,9 +134,11 @@ class ModUpdates extends Resolver implements AutoCloseable {
         if(!Installer.client(old.mod().meta()))throw skip("Server-only mod.");
         String restriction=ownership.restriction(old.name(),mods.resolve(old.name()),old.project());
         if(!restriction.isEmpty())throw skip(restriction);
-        if(EXCLUDED_PROJECTS.contains(old.project())||!Collections.disjoint(old.mod().ids(),EXCLUDED_MOD_IDS))
+        Installer.requireAllowedMod(old.mod());
+        if(!Collections.disjoint(old.mod().ids(),EXCLUDED_MOD_IDS))
             throw skip("Excluded project.");
         if(old.project().isBlank())throw skip("Unknown source; Modrinth did not verify this installed JAR.");
+        requireAllowedProject(old.project());
         if(installed.stream().filter(other->other.project().equals(old.project())).count()!=1||
             installed.stream().anyMatch(other->other!=old&&Installer.overlap(old.mod(),other.mod())))
             throw skip("Ambiguous project or an installed duplicate mod ID.");
@@ -177,12 +179,15 @@ class ModUpdates extends Resolver implements AutoCloseable {
                 reason="Replacement has an invalid digest or its bytes are already present in the cluster.";
                 continue;
             }
-            byte[] data=download(jar.str("url"));
+            try{requireAllowedRequirements(dependencies(version).required());}
+            catch(IOException ex){reason=ex.getMessage();continue;}
+            byte[] data=downloadArtifact(version.str("project_id"),version.str("id"),jar.str("url"));
             if(!verified(data,hash))throw skip("Download SHA-512 mismatch.");
             Path staged=Files.createTempFile(stage,"candidate-",".jar");
             Files.write(staged,data);
             try{
                 Installer.Mod candidate=Installer.inspect(staged,loader,game);
+                Installer.requireAllowedMod(candidate);
                 String next=candidate.meta().str("version");
                 if(!Installer.client(candidate.meta())||!old.mod().ids().equals(candidate.ids()))
                     throw skip("Replacement changes the original mod ID or client environment.");
@@ -191,7 +196,6 @@ class ModUpdates extends Resolver implements AutoCloseable {
                 var runtime=runtimeProviders();
                 if(Installer.incompatible(candidate,runtime)||!missingRuntimeMods(candidate,runtime,true).isBlank())
                     throw skip("Replacement rejects the selected Minecraft, mod loader or Java version.");
-                dependencies(version);
                 return new Change(new UpdateFiles.Replacement(old.name(),old.hash(),staged,hash),
                     oldVersion,next,jar.str("filename"),candidate,version);
             }catch(IOException | RuntimeException ex){
@@ -209,7 +213,6 @@ class ModUpdates extends Resolver implements AutoCloseable {
         catch(RuntimeException ex){return Instant.MIN;}
     }
 
-    byte[] download(String url)throws IOException{return fetch(url,LIMIT);}
 
     private static boolean verified(byte[] data,String hash)throws IOException{
         if(data==null||data.length>LIMIT)return false;
@@ -333,6 +336,12 @@ class ModUpdates extends Resolver implements AutoCloseable {
 
     Path apply()throws IOException{
         validateTarget();
+        for(Change change:changes){
+            requireAllowedProject(change.source().str("project_id"));
+            requireAllowedRequirements(dependencies(change.source()).required());
+            Installer.requireAllowedMod(Installer.inspect(mods.resolve(change.file().name()),loader,game));
+            Installer.requireAllowedMod(Installer.inspect(change.file().staged(),loader,game));
+        }
         return UpdateFiles.apply(mods,changes.stream().map(Change::file).toList(),this::recheck,report,UpdateFiles::atomicSwap);
     }
 

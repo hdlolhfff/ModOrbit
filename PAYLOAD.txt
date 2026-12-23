@@ -1,4 +1,4 @@
-.github/workflows/windows-2.1.yml
+.github/workflows/windows-2.2.yml
 PAYLOAD.txt
 README.md
 build.cmd
@@ -13,6 +13,7 @@ fixtures/oneclient-loaders/setup.py
 fixtures/oneclient-update/setup.py
 inventory.json
 src/DefaultsGuiTest.java
+src/ExclusionTests.java
 src/ForgeMetadata.java
 src/GameDefaults.java
 src/GuiTest.java

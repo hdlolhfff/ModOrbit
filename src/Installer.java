@@ -49,7 +49,10 @@ class Installer extends Resolver implements AutoCloseable {
         String algorithm=switch(length){case 128->"SHA-512";default->throw skip("Unsupported digest");};
         return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(data));
     }
-    byte[] download(FileSpec f)throws IOException{return fetch(f.url(),LIMIT);}
+    byte[] download(FileSpec f)throws IOException{
+        requireAllowedFile(f);
+        return downloadArtifact(f.id(),f.version(),f.url());
+    }
     static byte[] entry(ZipFile zip,ZipEntry e,int max)throws IOException{
         try(var in=zip.getInputStream(e)){
             var bytes=in.readNBytes(max+1);
@@ -107,6 +110,14 @@ class Installer extends Resolver implements AutoCloseable {
         ids.add(meta.str("id"));
         for(Json alias:meta.get("provides").list())ids.add(alias.toString());
         return ids;
+    }
+
+    static void requireAllowedMod(Mod mod)throws IOException{
+        if(mod.ids().contains(BAD_OPTIMIZATIONS_MOD)||mod.closure().stream()
+            .anyMatch(meta->identities(meta).contains(BAD_OPTIMIZATIONS_MOD)))
+            throw skip("JAR declares BadOptimizations.");
+        if(mod.closure().stream().anyMatch(meta->meta.get("depends").keys().contains(BAD_OPTIMIZATIONS_MOD)))
+            throw skip("JAR requires excluded mod BadOptimizations.");
     }
     static Json manifest(Path path,List<Json> closure,int depth,long[] budget)throws IOException{
         if(depth>8||closure.size()>512)throw skip("Nested JAR limits exceeded");
@@ -224,10 +235,13 @@ class Installer extends Resolver implements AutoCloseable {
     void stageFile(FileSpec f){
             String n=f.name();
             try{
+                requireAllowedFile(f);
                 if(!n.matches("[^/\\\\:*?\"<>|\\p{Cntrl}]+\\.jar")||n.startsWith("."))throw skip("Unsafe filename");
                 if(existing.containsKey(n)&&Files.size(mods.resolve(n))<=LIMIT&&
                     digest(Files.readAllBytes(mods.resolve(n)),f.hash().length()).equals(f.hash())&&client(existing.get(n).meta)){
-                    inspected.put(f.id(),existing.get(n));reused.add(f.id());return;
+                    Mod present=existing.get(n);
+                    requireAllowedMod(present);
+                    inspected.put(f.id(),present);reused.add(f.id());return;
                 }
                 if(!names.add(n))throw skip("Filename already present or reserved");
                 log.accept("Checking  "+n);
@@ -235,6 +249,7 @@ class Installer extends Resolver implements AutoCloseable {
                 if(!digest(bytes,f.hash().length()).equals(f.hash()))throw skip("HASH MISMATCH");
                 Path p=Files.write(stage.resolve(n),bytes,StandardOpenOption.CREATE_NEW);
                 Mod mod=inspect(p,loader,game);
+                requireAllowedMod(mod);
                 if(!client(mod.meta))throw skip("Not a verified client environment");
                 if(breaks(mod,mod)||incompatible(mod,runtimeProviders()))
                     throw skip("Conflict with game or runtime");
@@ -315,10 +330,14 @@ class Installer extends Resolver implements AutoCloseable {
         catch(Exception e){log.accept("ERROR  "+f.name()+"  "+e);}
     }
     void commit(FileSpec f,Set<String> done,Set<String> active)throws Exception{
+        if(f==null)throw skip("Required dependency is missing from the approved plan");
+        requireAllowedFile(f);
         if(done.contains(f.id()))return;
+        Mod current=inspected.get(f.id());
+        if(current==null)throw skip("JAR was not verified during preview");
+        requireAllowedMod(current);
         if(!active.add(f.id()))throw skip("Dependency cycle "+f.id());
         for(var n:f.needs())commit(files.get(n.id()),done,active);
-        Mod current=inspected.get(f.id());
         for(Json child:current.closure)for(String dependency:child.get("depends").keys()){
             if(current.closure.stream().anyMatch(m->identities(m).contains(dependency)))continue;
             for(var other:files.values()){
