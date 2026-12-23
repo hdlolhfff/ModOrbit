@@ -26,3 +26,7 @@ src/UpdateOwnership.java
 src/UpdateTests.java
 src/Versions.java
 src/WindowsSqlite.java
+standalone/README.md
+standalone/build.py
+standalone/launcher.cpp
+standalone/tests.cpp
