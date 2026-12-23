@@ -1,0 +1,65 @@
+name: Build ModOrbit 2.0 with reviewed Desktop defaults
+
+on:
+  push:
+    branches:
+      - 'release/2.0-personal'
+
+permissions: {}
+
+jobs:
+  verify-fixture:
+    if: ${{ github.repository == 'hdlolhfff/ModOrbit' && github.event.repository.private && !github.event.deleted }}
+    runs-on: windows-2025
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Require a successful fixture push build for this commit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runs = gh api --method GET "repos/$env:GITHUB_REPOSITORY/actions/workflows/windows-2.0.yml/runs" -f 'branch=release/2.0' -f "head_sha=$env:GITHUB_SHA" -f 'event=push' -f 'status=success' -f 'per_page=100' --jq '.workflow_runs'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify the fixture workflow run.' }
+          $verified = $runs | ConvertFrom-Json | Where-Object {
+            $_.head_sha -ceq $env:GITHUB_SHA -and $_.head_branch -ceq 'release/2.0' -and
+            $_.event -ceq 'push' -and $_.conclusion -ceq 'success'
+          }
+          if (!$verified) { throw 'This exact commit needs a successful release/2.0 fixture push run first.' }
+
+  windows:
+    needs: verify-fixture
+    environment: modorbit-personal-2-0
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the fixture-tested commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Prepare the exact reviewed Desktop inputs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULTS_ASSET_ID: ${{ secrets.MODORBIT_PERSONAL_DEFAULTS_ASSET_ID }}
+        run: ./ci/prepare-personal-defaults.ps1
+
+      - name: Test and build both Windows packages
+        id: build
+        shell: cmd
+        run: call ci\package-windows.cmd
+
+      - name: Save tested personal packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ModOrbit-2.0-Windows-x64
+          path: ${{ steps.build.outputs.assets }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

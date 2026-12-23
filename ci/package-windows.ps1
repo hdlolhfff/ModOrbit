@@ -4,6 +4,19 @@ function Assert-Exit($step) {
     if ($LASTEXITCODE -ne 0) { throw "$step failed with exit code $LASTEXITCODE" }
 }
 
+switch ("$env:GITHUB_EVENT_NAME/$env:GITHUB_REF") {
+    'push/refs/heads/release/2.0' {
+        if ($env:MODORBIT_PERSONAL_INPUT -cne 'false') { throw 'The review branch requires disposable fixtures.' }
+    }
+    'push/refs/heads/release/2.0-personal' {
+        if ($env:MODORBIT_PERSONAL_INPUT -cne 'true') { throw 'The personal branch requires the exact reviewed Desktop defaults.' }
+    }
+    { $_ -like 'workflow_dispatch/*' } {
+        if ($env:MODORBIT_PERSONAL_INPUT -cnotin @('true', 'false')) { throw 'Manual builds require prepared defaults.' }
+    }
+    default { throw 'This event and ref cannot build Windows artifacts.' }
+}
+
 if (-not $env:JAVA_HOME_25_X64) { throw 'Use a Windows runner with an installed x64 JDK 25.' }
 $env:JAVA_HOME = $env:JAVA_HOME_25_X64
 $java = Join-Path $env:JAVA_HOME 'bin\java.exe'
@@ -26,6 +39,20 @@ Assert-Exit 'Preparing disposable OneClient targets'
 
 cmd /d /c build.cmd package "$native"
 Assert-Exit 'Building ModOrbit and running offline tests'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$appJar = [IO.Compression.ZipFile]::OpenRead((Join-Path $native 'ModOrbit\app\ModOrbit.jar'))
+try {
+    foreach ($name in 'hotbar.nbt', 'options.txt') {
+        $entry = $appJar.GetEntry("game-defaults/$name")
+        if (!$entry) { throw "The packaged app is missing $name." }
+        $stream = $entry.Open()
+        try {
+            $embeddedHash = (Get-FileHash -InputStream $stream).Hash
+        } finally { $stream.Dispose() }
+        $inputHash = (Get-FileHash -LiteralPath (Join-Path $env:MODORBIT_DEFAULTS_DIR $name)).Hash
+        if ($embeddedHash -cne $inputHash) { throw "The packaged app changed $name." }
+    }
+} finally { $appJar.Dispose() }
 $clusters = @('Fabric Shared','Forge Legacy','NeoForge Isolated') | ForEach-Object { Join-Path $oneClient "clusters\$_" }
 & $java --enable-native-access=ALL-UNNAMED -cp 'dist/ModOrbit.jar' DefaultsGuiTest @clusters
 Assert-Exit 'Testing presets, all three loaders, backup, and the 1.20.1 settings skip'
@@ -40,7 +67,6 @@ $assets = (New-Item -Path (Join-Path $scratch 'assets') -ItemType Directory).Ful
 $suffix = if ($env:MODORBIT_PERSONAL_INPUT -eq 'true') { '' } else { '-fixture' }
 $zip = Join-Path $assets "ModOrbit-2.0-Windows-x64$suffix.zip"
 $exe = Join-Path $assets "ModOrbit-2.0-Standalone-Windows-x64$suffix.exe"
-Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $native 'ModOrbit'), $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
 try {
