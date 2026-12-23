@@ -181,6 +181,7 @@ class Tests extends Installer{
             Target target=Target.open(Path.of("fixtures/gui-1.20"));
             check(target.game().equals("1.20")&&target.loader().equals("fabric")&&target.javaVersion().equals("17.0.10"),"Prism");
             UpdateTests.run(base);
+            LoaderTests.run(base);
             System.out.println("PASS "+checks+" checks");
         }finally{
             try(var paths=Files.walk(base)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.delete(p);}

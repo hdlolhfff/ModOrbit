@@ -25,7 +25,7 @@ using Bytes = std::span<const std::uint8_t>;
 using Digest = std::array<std::uint8_t, 32>;
 constexpr std::size_t MaxFile = 128 * 1024 * 1024;
 constexpr std::size_t MaxExpanded = 256 * 1024 * 1024;
-constexpr std::string_view Magic = "MORBIT01";
+constexpr std::string_view Magic = "MORBIT02";
 
 [[noreturn]] void WinError(const char* message) {
     DWORD code = GetLastError();

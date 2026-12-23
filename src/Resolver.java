@@ -12,7 +12,7 @@ class Resolver {
             throw new IOException("Untrusted URL "+url);
         URLConnection c=uri.toURL().openConnection();
         c.setConnectTimeout(10000);c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent","ModOrbit/1.0 (local desktop installer)");
+        c.setRequestProperty("User-Agent","ModOrbit/"+ModOrbit.VERSION+" (local desktop installer)");
         return c;
     }
     static byte[] fetch(String url,int limit)throws IOException{
@@ -76,6 +76,7 @@ class Resolver {
         if(aliases.containsKey(input))return aliases.get(input);
         Json project=Json.parse(read(MR+"project/"+valid(input)));
         String key=valid(project.str("id"));
+        if(project.str("client_side").equals("unsupported"))throw skip("Project does not support the Minecraft client");
         if(EXCLUDED_PROJECTS.contains(key))throw skip("Project is excluded from this catalog");
         if(!input.equals(key)&&!input.equalsIgnoreCase(project.str("slug")))throw skip("Project mismatch");
         aliases.put(input,key);

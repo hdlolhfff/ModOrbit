@@ -24,7 +24,7 @@ with sqlite3.connect(data / "user_data.db") as db:
     db.executescript("""
     CREATE TABLE clusters(id INTEGER PRIMARY KEY,name TEXT,folder_name TEXT,mc_version TEXT,
         mc_loader INTEGER,mc_loader_version TEXT,stage INTEGER,setting_profile_name TEXT,linked_modpack_hash TEXT,kind INTEGER,takes_bundles INTEGER);
-    CREATE TABLE setting_profiles(name TEXT PRIMARY KEY,java_path TEXT,launch_args TEXT,launch_env TEXT);
+    CREATE TABLE setting_profiles(name TEXT PRIMARY KEY,java_path TEXT,launch_args TEXT,launch_env TEXT,game_args TEXT);
     CREATE TABLE cluster_flags(cluster_id INTEGER,key TEXT,value TEXT);
     CREATE TABLE java_versions(absolute_path TEXT PRIMARY KEY,version TEXT);
     CREATE TABLE cluster_artifacts(cluster_id INTEGER,cluster_file_name TEXT,hash TEXT,bundle_name TEXT,enabled INTEGER,package_id TEXT);

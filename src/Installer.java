@@ -19,7 +19,7 @@ class Installer extends Resolver implements AutoCloseable {
     Map<String,String> snapshot;
     Installer(Path root,String game,String loader,Consumer<String> log)throws IOException{
         super(game,loader);
-        if(!loader.equals("fabric"))throw skip("Only Fabric targets are supported");
+        if(!Target.supportedCombination(game,loader))throw skip("Unsupported Minecraft / loader combination: "+game+" "+loader);
         this.root=root.toRealPath();mods=this.root.resolve("mods");this.log=log;
         snapshot=scan(true);
         stage=Files.createTempDirectory("modorbit-");
@@ -37,7 +37,7 @@ class Installer extends Resolver implements AutoCloseable {
                     names.add(n);
                     if(n.toLowerCase().endsWith(".jar.disabled")){log.accept("PRESERVE disabled (inactive)  "+n);continue;}
                     if(n.toLowerCase().matches(".*\\.jar(\\.disabled)?")){
-                        try{existing.put(n,inspect(p));}
+                        try{existing.put(n,inspect(p,loader,game));}
                         catch(Exception e){throw skip("Cannot exclude conflicts in "+n+" ("+e+")");}
                     }
                 }
@@ -57,12 +57,51 @@ class Installer extends Resolver implements AutoCloseable {
             return bytes;
         }
     }
-    static Mod inspect(Path path)throws IOException{
+    static Mod inspect(Path path,String loader,String game)throws IOException{
         List<Json> closure=new ArrayList<>();
-        Json meta=manifest(path,closure,0,new long[]{NESTED_LIMIT});
-        Set<String> ids=identities(meta);
-        return new Mod(ids,meta,closure);
+        long[] budget={NESTED_LIMIT};
+        if(loader.equals("fabric")){
+            Json meta=manifest(path,closure,0,budget);
+            return new Mod(identities(meta),meta,closure);
+        }
+        List<Json> top=forgeManifest(path,loader,game,closure,0,budget);
+        Set<String> ids=new HashSet<>();
+        for(Json meta:top)ids.addAll(identities(meta));
+        return new Mod(ids,top.getFirst(),closure);
     }
+
+    private static List<Json> forgeManifest(Path path,String loader,String game,List<Json> closure,int depth,long[] budget)
+        throws IOException{
+        if(depth>8||closure.size()>512)throw skip("Nested JAR limits exceeded");
+        try(var zip=new ZipFile(path.toFile())){
+            List<Json> direct=ForgeMetadata.mods(zip,loader,game);
+            closure.addAll(direct);
+            var embedded=zip.getEntry("META-INF/jarjar/metadata.json");
+            if(embedded==null)return direct;
+            var entries=Json.parse(new String(entry(zip,embedded,2000000),UTF_8)).get("jars");
+            if(!(entries.value() instanceof List))throw skip("Invalid Jar-in-Jar metadata");
+            Set<String> paths=new HashSet<>();
+            for(Json item:entries.list()){
+                String name=item.str("path");
+                if(!name.matches("META-INF/jarjar/[a-zA-Z0-9_.+ -]+[.]jar")||!paths.add(name))
+                    throw skip("Unsafe or duplicate Jar-in-Jar path");
+                var jar=zip.getEntry(name);
+                if(jar==null||jar.getSize()<0||(budget[0]-=jar.getSize())<0)throw skip("Invalid embedded Forge-family JAR: "+name);
+                Path nested=Files.createTempFile("orbit-lib-",".tmp");
+                try{
+                    copyNested(zip,jar,nested);
+                    boolean mod;
+                    try(var library=new ZipFile(nested.toFile())){
+                        mod=library.getEntry("META-INF/mods.toml")!=null||library.getEntry("META-INF/neoforge.mods.toml")!=null||
+                            library.getEntry("fabric.mod.json")!=null;
+                    }
+                    if(mod)forgeManifest(nested,loader,game,closure,depth+1,budget);
+                }finally{Files.deleteIfExists(nested);}
+            }
+            return direct;
+        }
+    }
+
     static Set<String> identities(Json meta){
         Set<String> ids=new HashSet<>();
         ids.add(meta.str("id"));
@@ -89,26 +128,70 @@ class Installer extends Resolver implements AutoCloseable {
                 if(item==null||item.getSize()<0||(budget[0]-=item.getSize())<0)throw skip("Invalid nested JAR "+child);
                 Path temp=Files.createTempFile("orbit-lib-",".tmp");
                 try{
-                    try(var in=z.getInputStream(item);var out=Files.newOutputStream(temp)){
-                        byte[] buffer=new byte[65536];
-                        long remaining=item.getSize();
-                        for(int size;(size=in.read(buffer))!=-1;){
-                            remaining-=size;
-                            if(remaining<0)throw skip("Oversized nested JAR "+item.getName());
-                            out.write(buffer,0,size);
-                        }
-                        if(remaining!=0)throw skip("Truncated nested JAR "+item.getName());
-                    }
+                    copyNested(z,item,temp);
                     manifest(temp,closure,depth+1,budget);
                 }finally{Files.deleteIfExists(temp);}
             }
             return meta;
         }
     }
+    private static void copyNested(ZipFile zip,ZipEntry item,Path temp)throws IOException{
+        try(var in=zip.getInputStream(item);var out=Files.newOutputStream(temp)){
+            byte[] buffer=new byte[65536];
+            long remaining=item.getSize();
+            for(int size;(size=in.read(buffer))!=-1;){
+                remaining-=size;
+                if(remaining<0)throw skip("Oversized nested JAR "+item.getName());
+                out.write(buffer,0,size);
+            }
+            if(remaining!=0)throw skip("Truncated nested JAR "+item.getName());
+        }
+    }
+
     static boolean overlap(Mod a,Mod b){return !Collections.disjoint(a.ids,b.ids);}
-    String loaderVersion="",javaVersion="";
+    private boolean clashes(Mod a,Mod b){
+        if(overlap(a,b))return true;
+        if(loader.equals("fabric"))return false;
+        Set<String> first=new HashSet<>();
+        for(Json meta:a.closure)first.addAll(identities(meta));
+        return b.closure.stream().anyMatch(meta->!Collections.disjoint(first,identities(meta)));
+    }
+
+    String loaderVersion="",javaVersion="",languageVersion="";
+    static Map<String,Set<String>> runtimeProviders(String game,String loader,String build,String java,String language){
+        var result=new HashMap<String,Set<String>>();
+        result.put("minecraft",Set.of(game));
+        result.put("java",Set.of(java));
+        result.put(loader.equals("fabric")?"fabricloader":loader,Set.of(build));
+        if(loader.equals("neoforge")&&game.equals("1.20.1"))result.put("forge",Set.of(build));
+        if(!language.isBlank()){
+            // Some launch metadata exposes the full FML build and some loaders
+            // advertise its major as the Java language specification version.
+            String major=language.split("[.]")[0];
+            result.put("modorbit_fml",new HashSet<>(List.of(language,major)));
+        }
+        return result;
+    }
+
+    Map<String,Set<String>> runtimeProviders(){
+        return runtimeProviders(game,loader,loaderVersion,javaVersion,languageVersion);
+    }
+
+    static String dependencyProblem(Json meta,Map<String,Set<String>> versions,boolean runtimeOnly) {
+        for(String field:List.of("depends","optionalDepends")){
+            Json needed=meta.get(field);
+            for(String id:needed.keys()){
+                if(runtimeOnly&&!Set.of("minecraft","java","fabricloader","forge","neoforge","modorbit_fml").contains(id))continue;
+                var offered=versions.getOrDefault(id,Set.of());
+                if(field.equals("optionalDepends")&&offered.isEmpty())continue;
+                if(offered.isEmpty()||offered.stream().anyMatch(v->!accepts(needed.get(id),v)))
+                    return meta.str("id")+" requires "+id+" "+needed.str(id)+" found "+offered;
+            }
+        }
+        return "";
+    }
     static boolean accepts(Json rule,String version){
-        try{return Versions.accepts(rule,version);}
+        try{return rule.value() instanceof MavenRange range ? range.accepts(version) : Versions.accepts(rule,version);}
         catch(RuntimeException ex){return false;}
     }
     static void provide(Map<String,Set<String>> providers,Mod m){
@@ -131,7 +214,7 @@ class Installer extends Resolver implements AutoCloseable {
             if(rule.value()==null)return true;
             for(String v:versions.get(id)){
                 if(v.isBlank()||rule.toString().isBlank()||rule.list().isEmpty()&&rule.value() instanceof List)return true;
-                try{if(Versions.accepts(rule,v))return true;}
+                try{if(rule.value() instanceof MavenRange range?range.accepts(v):Versions.accepts(rule,v))return true;}
                 catch(RuntimeException unknown){return true;}
             }
         }
@@ -151,18 +234,21 @@ class Installer extends Resolver implements AutoCloseable {
                 byte[] bytes=download(f);
                 if(!digest(bytes,f.hash().length()).equals(f.hash()))throw skip("HASH MISMATCH");
                 Path p=Files.write(stage.resolve(n),bytes,StandardOpenOption.CREATE_NEW);
-                Mod mod=inspect(p);
+                Mod mod=inspect(p,loader,game);
                 if(!client(mod.meta))throw skip("Not a verified client environment");
-                if(breaks(mod,mod)||incompatible(mod,Map.of("minecraft",Set.of(game),"java",Set.of(javaVersion),"fabricloader",Set.of(loaderVersion))))
+                if(breaks(mod,mod)||incompatible(mod,runtimeProviders()))
                     throw skip("Conflict with game or runtime");
-                if(!accepts(mod.meta.get("depends").get("minecraft"),game))throw skip("JAR rejects game "+game);
+                for(Json meta:mod.closure){
+                    String problem=dependencyProblem(meta,runtimeProviders(),true);
+                    if(!problem.isBlank())throw skip(problem);
+                }
                 for(var old:existing.entrySet()){
                     Mod b=old.getValue();
-                    if(overlap(mod,b)||breaks(b,mod)||breaks(mod,b))throw skip("Preserving existing "+old.getKey());
+                    if(clashes(mod,b)||breaks(b,mod)||breaks(mod,b))throw skip("Preserving existing "+old.getKey());
                 }
                 for(var item:inspected.entrySet()){
                     Mod b=item.getValue();
-                    if(overlap(mod,b)||breaks(b,mod)||breaks(mod,b))throw skip("Conflict with "+item.getKey());
+                    if(clashes(mod,b)||breaks(b,mod)||breaks(mod,b))throw skip("Conflict with "+item.getKey());
                 }
                 inspected.put(f.id(),mod);
             }catch(Exception e){reject(f,"Check failed for "+n+" — "+e);}
@@ -197,20 +283,14 @@ class Installer extends Resolver implements AutoCloseable {
             Map<String,Set<String>> providers=new HashMap<>();
             for(String id:files.keySet())provide(providers,inspected.get(id));
             existing.forEach((n,m)->{if(client(m.meta))provide(providers,m);});
-            providers.put("java",Set.of(javaVersion));
-            providers.put("minecraft",Set.of(game));
-            providers.put("fabricloader",Set.of(loaderVersion));
+            providers.putAll(runtimeProviders());
             checking: for(var f:List.copyOf(files.values()))for(Json meta:inspected.get(f.id()).closure){
-                Json needed=meta.get("depends");
-                for(String id:needed.keys()){
-                    var versions=providers.getOrDefault(id,Set.of());
-                    if(versions.isEmpty()||versions.stream().anyMatch(v->!accepts(needed.get(id),v))){
-                        String problem=meta.str("id")+" requires "+id+" "+needed.str(id)+" found "+versions;
-                        if(versions.size()==1&&meta==inspected.get(f.id()).meta&&alternative(f,problem)){
-                            retry=true;break checking;
-                        }
-                        reject(f,problem);continue checking;
+                String problem=dependencyProblem(meta,providers,false);
+                if(!problem.isBlank()){
+                    if(meta==inspected.get(f.id()).meta&&alternative(f,problem)){
+                        retry=true;break checking;
                     }
+                    reject(f,problem);continue checking;
                 }
             }
         }while(retry||previous!=files.size());
@@ -223,8 +303,11 @@ class Installer extends Resolver implements AutoCloseable {
             Files.createLink(dest,temp);
         }finally{Files.deleteIfExists(temp);}
     }
-    void install()throws Exception{
+    void verifyInstallTarget()throws IOException{
         if(!snapshot.equals(scan(false)))throw skip("Target changed. Preview again");
+    }
+    void install()throws Exception{
+        verifyInstallTarget();
         if(files.isEmpty())return;
         if(!Files.exists(mods,NOFOLLOW_LINKS))Files.createDirectory(mods);
         Set<String> done=new HashSet<>(reused);

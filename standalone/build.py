@@ -1,9 +1,11 @@
-"""Build the native x64 standalone launcher from the verified ModOrbit 1.0 ZIP."""
+"""Build the native x64 standalone launcher from a verified ModOrbit 2.0 ZIP."""
 
 import argparse
 import ctypes
 import hashlib
+import io
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -12,14 +14,14 @@ import subprocess
 import tempfile
 import zipfile
 
-ZIP_SHA256 = "7674aa9f08d5c1c76abd9945231147d3a4d41df92fb2dbbce58a9575ee644250"
-MAGIC = b"MORBIT01"
+APP_VERSION = "2.0"
+MAGIC = b"MORBIT02"
 XPRESS_HUFF = 4
 ERROR_INSUFFICIENT_BUFFER = 122
 
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.0.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
+  <assemblyIdentity version="2.0.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
       <requestedExecutionLevel level="asInvoker" uiAccess="false" />
@@ -71,9 +73,16 @@ def sha256(path):
         return hashlib.file_digest(file, "sha256")
 
 
-def make_payload(source, work):
-    if sha256(source).hexdigest() != ZIP_SHA256:
-        raise ValueError("Input ZIP must be the reviewed ModOrbit 1.0 Windows x64 asset")
+def make_payload(source, work, expected):
+    if sha256(source).hexdigest() != expected.lower():
+        raise ValueError("Input ZIP does not match the reviewed SHA-256")
+    with zipfile.ZipFile(source) as archive:
+        cfg = archive.read("ModOrbit/app/ModOrbit.cfg").decode("utf-8-sig")
+        if f"java-options=-Djpackage.app-version={APP_VERSION}" not in cfg.splitlines():
+            raise ValueError("Expected a ModOrbit 2.0 app image")
+        with zipfile.ZipFile(io.BytesIO(archive.read("ModOrbit/app/ModOrbit.jar"))) as app:
+            for name in ("hotbar.nbt", "options.txt"):
+                app.getinfo("game-defaults/" + name)
     payload = work / "payload.bin"
     with zipfile.ZipFile(source) as archive, payload.open("wb") as out, Compressor() as compressor:
         files = sorted((entry for entry in archive.infolist() if not entry.is_dir()), key=lambda entry: entry.filename)
@@ -96,31 +105,82 @@ def make_payload(source, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--zip", required=True, type=Path, help="Verified 1.0 ZIP")
+    parser.add_argument("--zip", required=True, type=Path, help="Verified 2.0 ZIP")
+    parser.add_argument("--sha256", required=True, help="Reviewed SHA-256 of the input ZIP")
     parser.add_argument("--output", required=True, type=Path, help="New output EXE")
-    parser.add_argument("--toolchain", required=True, type=Path, help="Existing llvm-mingw bin directory")
+    toolchain = parser.add_mutually_exclusive_group(required=True)
+    toolchain.add_argument("--toolchain", type=Path, help="Existing llvm-mingw bin directory")
+    toolchain.add_argument("--msvc", action="store_true", help="Use an initialized x64 Visual Studio tools environment")
     args = parser.parse_args()
-    source, output, tools = args.zip.resolve(), args.output.resolve(), args.toolchain.resolve()
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", args.sha256):
+        parser.error("Specify a 64-character SHA-256")
+    source, output = args.zip.resolve(), args.output.resolve()
     if output.exists() or output.suffix.lower() != ".exe":
         parser.error("Specify a new .exe output file")
     if not output.parent.is_dir():
         parser.error("The output directory must already exist")
     here = Path(__file__).resolve().parent
-    scratch = here.parent / "work"
-    scratch.mkdir(exist_ok=True)
-    compiler = tools / "x86_64-w64-mingw32-clang++.exe"
-    resources = tools / "x86_64-w64-mingw32-windres.exe"
-    with tempfile.TemporaryDirectory(prefix="standalone-", dir=scratch) as tmp:
+    with tempfile.TemporaryDirectory(prefix="modorbit-native-") as tmp:
         work = Path(tmp)
-        make_payload(source, work)
+        make_payload(source, work, args.sha256)
         (work / "launcher.manifest").write_text(MANIFEST, encoding="utf-8")
         (work / "launcher.rc").write_text(
-            '1 24 "launcher.manifest"\n101 RCDATA "payload.bin"\n102 RCDATA "payload.sha256"\n', encoding="ascii"
+            """
+1 24 "launcher.manifest"
+101 RCDATA "payload.bin"
+102 RCDATA "payload.sha256"
+1 VERSIONINFO
+FILEVERSION 2,0,0,0
+PRODUCTVERSION 2,0,0,0
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "ModOrbit Standalone"
+      VALUE "FileVersion", "2.0.0.0"
+      VALUE "ProductName", "ModOrbit"
+      VALUE "ProductVersion", "2.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END
+""", encoding="ascii"
         )
-        subprocess.run([str(resources), "launcher.rc", "launcher.res.o"], cwd=work, check=True)
-        flags = ["-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-static", "-D_WIN32_WINNT=0x0A00", "-DUNICODE", "-D_UNICODE", "-Wl,--no-insert-timestamp"]
-        link = ["launcher.res.o", "-ladvapi32", "-lshell32", "-luser32"]
-        subprocess.run([str(compiler), *flags, str(here / "tests.cpp"), *link, "-o", "tests.exe"], cwd=work, check=True)
+        if args.msvc:
+            if os.environ.get("VSCMD_ARG_TGT_ARCH") != "x64":
+                parser.error("Initialize the x64 Visual Studio developer environment first")
+            subprocess.run(["rc.exe", "/nologo", "/fo", "launcher.res", "launcher.rc"], cwd=work, check=True)
+
+            def compile_binary(source_name, output_name, gui):
+                subsystem = "WINDOWS" if gui else "CONSOLE"
+                subprocess.run([
+                    "cl.exe", "/nologo", "/std:c++20", "/EHsc", "/O2", "/MT", "/utf-8", "/D_WIN32_WINNT=0x0A00",
+                    "/DUNICODE", "/D_UNICODE", str(here / source_name), "launcher.res", "advapi32.lib", "shell32.lib",
+                    "user32.lib", "/link", "/MACHINE:X64", f"/SUBSYSTEM:{subsystem}", "/MANIFEST:NO", "/Brepro", f"/OUT:{output_name}",
+                ], cwd=work, check=True)
+        else:
+            tools = args.toolchain.resolve()
+            compiler = tools / "x86_64-w64-mingw32-clang++.exe"
+            resources = tools / "x86_64-w64-mingw32-windres.exe"
+            subprocess.run([str(resources), "launcher.rc", "launcher.res.o"], cwd=work, check=True)
+
+            def compile_binary(source_name, output_name, gui):
+                flags = ["-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-static", "-D_WIN32_WINNT=0x0A00",
+                         "-DUNICODE", "-D_UNICODE", "-Wl,--no-insert-timestamp"]
+                if gui:
+                    flags += ["-municode", "-mwindows"]
+                subprocess.run([
+                    str(compiler), *flags, str(here / source_name), "launcher.res.o", "-ladvapi32", "-lshell32",
+                    "-luser32", "-o", output_name,
+                ], cwd=work, check=True)
+
+        compile_binary("tests.cpp", "tests.exe", False)
         junction = work / "existing-junction"
         (work / "junction-target").mkdir()
         cmd = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
@@ -130,10 +190,7 @@ def main():
             subprocess.run([str(work / "tests.exe"), "zip-files.txt", junction.name], cwd=work, check=True)
         finally:
             junction.rmdir()
-        subprocess.run(
-            [str(compiler), *flags, "-municode", "-mwindows", str(here / "launcher.cpp"), *link, "-o", "launcher.exe"],
-            cwd=work, check=True,
-        )
+        compile_binary("launcher.cpp", "launcher.exe", True)
         with (work / "launcher.exe").open("rb") as built, output.open("xb") as destination:
             shutil.copyfileobj(built, destination)
     print(f"{sha256(output).hexdigest()}  {output}")

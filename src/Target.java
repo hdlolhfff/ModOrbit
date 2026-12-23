@@ -4,10 +4,52 @@ import java.io.*;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 record Target(Path root, String name, String game, String loader, String build, String javaVersion,
-              Path mods, Path hotbarRoot, Path oneClientData, String clusterId, String issue, String installIssue) {
+              Path mods, Path gameRoot, Path oneClientData, String clusterId, String issue, String installIssue, String languageBuild) {
+    Target(Path root,String name,String game,String loader,String build,String javaVersion,Path mods,
+           Path gameRoot,Path oneClientData,String clusterId,String issue,String installIssue) {
+        this(root,name,game,loader,build,javaVersion,mods,gameRoot,oneClientData,clusterId,issue,installIssue,"");
+    }
+
+    static boolean supportedLoader(String loader) {
+        return Set.of("fabric","forge","neoforge").contains(loader);
+    }
+
+    static boolean supportedCombination(String game,String loader) {
+        return isSupportedGame(game) && supportedLoader(loader) &&
+            (!loader.equals("neoforge") || Versions.parse(game).compareTo(Versions.parse("1.20.1")) >= 0);
+    }
+
+    static boolean loaderBuild(String value) {
+        return value.matches("[0-9]{1,8}([.][0-9]{1,8}){1,3}(-[a-zA-Z0-9][a-zA-Z0-9.-]{0,30})?");
+    }
+
+    static String languageVersion(String loader,String game,String build,List<Json> libraries) throws IOException {
+        if(loader.equals("fabric"))return "";
+        if(loader.equals("forge"))return build;
+        Set<String> versions=new HashSet<>();
+        for (Json item:libraries) {
+            String name=item.str("name");
+            if(name.startsWith("net.neoforged.fancymodloader:loader:")) {
+                String ver=name.split(":")[2].split("@",2)[0];
+                if(!loaderBuild(ver))throw new IOException("Invalid NeoForge language-loader version.");
+                versions.add(ver);
+            }
+        }
+        if(versions.size()>1)throw new IOException("Conflicting NeoForge language-loader libraries.");
+        return versions.stream().findFirst().orElse("");
+    }
+
     public String toString(){
         String source = oneClientData == null ? "" : "OneClient  /  ";
         return source + name + "    ·    " + game + " " + loader + (issue.isBlank() ? "" : "  (unavailable)");
+    }
+
+    boolean sharesGameRoot() {
+        return oneClientData != null && gameRoot != null && !root.equals(gameRoot);
+    }
+
+    Path hotbarRoot() {
+        return sharesGameRoot() ? null : gameRoot;
     }
 
     static boolean isSupportedGame(String game) {
@@ -19,9 +61,13 @@ record Target(Path root, String name, String game, String loader, String build, 
     }
 
     static void validateMods(Path mods) throws IOException {
-        if (Files.notExists(mods, NOFOLLOW_LINKS)) return;
-        if (!Files.isDirectory(mods, NOFOLLOW_LINKS) || !mods.toRealPath().equals(mods))
-            throw new IOException("Mods folder is linked, redirected or invalid: " + mods);
+        validateDirectory(mods, "Mods");
+    }
+
+    static void validateDirectory(Path folder, String label) throws IOException {
+        if (Files.notExists(folder, NOFOLLOW_LINKS)) return;
+        if (!Files.isDirectory(folder, NOFOLLOW_LINKS) || !folder.toRealPath().equals(folder))
+            throw new IOException(label + " folder is linked, redirected or invalid: " + folder);
     }
 
     static final Map<String,String> LOADERS=Map.of("net.fabricmc.fabric-loader","fabric","net.minecraftforge","forge","net.neoforged","neoforge");
@@ -76,8 +122,10 @@ record Target(Path root, String name, String game, String loader, String build, 
             if(!(dir.endsWith("minecraft")||dir.endsWith(".minecraft")))throw new IOException("Select the instance root");
             dir=dir.getParent();
         }
-        String game="",loader="",build="",javaVersion="",name=dir.getFileName().toString();
+        String game="",loader="",build="",javaVersion="",language="",name=dir.getFileName().toString();
         if(Files.exists(dir.resolve("mmc-pack.json"))){
+            Json loaderComponent=new Json(null);
+            String loaderUid="";
             for(Json c:Json.parse(Files.readString(dir.resolve("mmc-pack.json"))).get("components").list()){
                 String uid=c.str("uid");
                 if(uid.equals("net.minecraft")){
@@ -86,10 +134,35 @@ record Target(Path root, String name, String game, String loader, String build, 
                 }
                 if(LOADERS.containsKey(uid)){
                     if(!loader.isBlank())throw new IOException("Ambiguous loaders");
-                    loader=LOADERS.get(uid);build=c.str("version");
+                    loader=LOADERS.get(uid);build=c.str("version");loaderComponent=c;loaderUid=uid;
                 }
             }
-            if(game.isBlank()||loader.isBlank())throw new IOException("Unsupported or missing game / loader");
+            if(!supportedCombination(game,loader)||!loaderBuild(build))
+                throw new IOException("Unsupported or missing Minecraft / loader combination.");
+            List<Json> libraries=new ArrayList<>();
+            if(!loader.equals("fabric")){
+                Path patch=dir.resolve("patches").resolve(loaderUid+".json");
+                Path installation=dir.getParent().getParent();
+                Path cached=installation==null?patch:installation.resolve("meta").resolve(loaderUid).resolve(build+".json");
+                Path file=Files.isRegularFile(patch)?patch:cached;
+                Json details=new Json(null);
+                if(Files.isRegularFile(file)){
+                    details=Json.parse(Files.readString(file));
+                    if(!build.equals(details.str("version"))||!loaderUid.equals(details.str("uid")))
+                        throw new IOException("Prism's loader metadata has a different component or build.");
+                    libraries.addAll(details.get("libraries").list());
+                    libraries.addAll(details.get("+libraries").list());
+                }
+                List<Json> requirements=new ArrayList<>();
+                requirements.addAll(loaderComponent.get("cachedRequires").list());
+                requirements.addAll(loaderComponent.get("requires").list());
+                requirements.addAll(details.get("requires").list());
+                final String selectedGame=game;
+                var exact= requirements.stream().filter(v->v.str("uid").equals("net.minecraft")&&!v.str("equals").isBlank()).toList();
+                if(exact.isEmpty()||exact.stream().anyMatch(v->!selectedGame.equals(v.str("equals"))))
+                    throw new IOException("Prism metadata does not verify this "+loader+" build for Minecraft "+game+".");
+            }
+            language=languageVersion(loader,game,build,libraries);
             for(String line:Files.readAllLines(dir.resolve("instance.cfg"))){
                 if(line.startsWith("name="))name=line.substring(5);
                 if(line.startsWith("JavaVersion="))javaVersion=line.substring(12);
@@ -100,12 +173,12 @@ record Target(Path root, String name, String game, String loader, String build, 
         }
         Path mods = dir.resolve("mods");
         validateMods(mods);
-        return new Target(dir,name,game,loader,build,javaVersion,mods,dir,null,"","","");
+        return new Target(dir,name,game,loader,build,javaVersion,mods,dir,null,"","","",language);
     }
 
     void revalidate() throws IOException {
         if (!issue.isBlank()) throw new IOException(issue);
         if (!equals(open(root))) throw new IOException("Instance changed. Refresh or browse again.");
-        if (!loader.isEmpty() && !loader.equals("fabric")) throw new IOException("Only Fabric is supported.");
+        if (!loader.isEmpty() && !supportedCombination(game,loader)) throw new IOException("Unsupported Minecraft / loader combination.");
     }
 }

@@ -1,0 +1,71 @@
+name: Build and verify ModOrbit 2.0 Windows x64
+
+on:
+  workflow_dispatch:
+    inputs:
+      defaults_asset_id:
+        description: "Optional numeric release-asset ID in this private repository for the exact reviewed defaults ZIP"
+        required: false
+        type: string
+      approve_personal_defaults:
+        description: "I reviewed the personal options and hotbar and approve embedding them in private Actions artifacts"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out review branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Prepare approved inputs or disposable fixtures
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULTS_ASSET_ID: ${{ inputs.defaults_asset_id }}
+          APPROVE_PERSONAL: ${{ inputs.approve_personal_defaults }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force work | Out-Null
+          if ($env:DEFAULTS_ASSET_ID) {
+            if ($env:APPROVE_PERSONAL -ne 'true' -or $env:DEFAULTS_ASSET_ID -notmatch '^[0-9]+$') {
+              throw 'The private inputs require a numeric asset ID and explicit approval.'
+            }
+            $repo = gh api "repos/$env:GITHUB_REPOSITORY" --jq .private
+            if ($LASTEXITCODE -ne 0 -or $repo -ne 'true' -or $env:GITHUB_REPOSITORY -ne 'hdlolhfff/ModOrbit') {
+              throw 'Personal defaults require the original private repository.'
+            }
+            $url = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/assets/$env:DEFAULTS_ASSET_ID"
+            curl.exe --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-filesize 17000000 --output work/defaults-input.zip --header "Authorization: Bearer $env:GH_TOKEN" --header 'Accept: application/octet-stream' $url
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read the private defaults input.' }
+            python ci/prepare-defaults.py work/defaults --reviewed-zip work/defaults-input.zip
+            if ($LASTEXITCODE -ne 0) { throw 'The personal defaults did not pass input validation.' }
+            'MODORBIT_PERSONAL_INPUT=true' | Add-Content -LiteralPath $env:GITHUB_ENV
+          } else {
+            if ($env:APPROVE_PERSONAL -eq 'true') { throw 'No reviewed asset ID was provided.' }
+            python ci/prepare-defaults.py work/defaults
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate fixture settings.' }
+            'MODORBIT_PERSONAL_INPUT=false' | Add-Content -LiteralPath $env:GITHUB_ENV
+          }
+
+      - name: Test and build both Windows packages
+        id: build
+        shell: cmd
+        run: call ci\package-windows.cmd
+
+      - name: Save tested review artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ModOrbit-2.0-Windows-x64${{ steps.build.outputs.suffix }}
+          path: ${{ steps.build.outputs.assets }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

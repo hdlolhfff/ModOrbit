@@ -1,6 +1,6 @@
 # ModOrbit
 
-ModOrbit previews and installs client mods into existing Minecraft Java Edition Fabric instances.
+ModOrbit previews and installs client mods into existing Minecraft Java Edition instances with Fabric, Forge, or NeoForge, starting at Minecraft 1.16 where the loader is available.
 
 ## Run the portable Windows app
 
@@ -8,7 +8,7 @@ Extract the x64 ZIP and run `ModOrbit\ModOrbit.exe`. Keep its folder together. T
 
 1. Close Minecraft. Use **Refresh** to detect OneClient and Prism instances. Use **Browse** to select a OneClient data folder, its `clusters` folder, or an individual registered cluster. You can also browse to a Prism instance or standalone Fabric game folder.
 2. Select an instance and check **Game**, **Loader**, **Build**, **Game Java** and **Mods**. For a standalone Fabric folder, enter the exact game release, Fabric Loader build and game Java version from the launcher.
-3. Select **FPS**, **PvP**, **QoL** or **All**, then use **Preview & verify**. Review the destination, ready files and skips. ModOrbit stages candidate JARs in temporary storage. Only a confirmed **Install** writes JARs.
+3. Select **FPS**, **PvP**, **QoL** or **All**, then use **Preview & verify**. Review the destination, ready files and skips. ModOrbit stages candidate JARs in temporary storage. Only a confirmed **Install** writes JARs or game settings.
 4. If the cluster, settings or files changed, refresh and preview again. Existing files are preserved. An identical verified active JAR can satisfy a dependency. Disabled JARs remain inactive.
 
 ## OneClient
@@ -17,9 +17,15 @@ On Windows, ModOrbit looks for `%APPDATA%\Polyfrost\OneClient` and honors the co
 
 Fabric Loader 0.15 or newer lets OneClient use `clusters\<registered folder>\mods`, including clusters with shared game directories. The Mods field shows that destination before preview. ModOrbit blocks overridden or redirected mods locations and older managed layouts. If the database has pending journal data, close OneClient before refreshing. [OneClient launch logic](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/launch.rs) · [Fabric mods folder rules](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/fabric.rs)
 
-- Ornithe and other non-Fabric loaders are visible with an availability message.
+- Forge and NeoForge use the verified dedicated or isolated game directory for mods. OneClient Forge-family clusters that swap a shared mods directory, unavailable loader builds, and loaders such as Ornithe show an availability message.
 - A cluster with incomplete setup or no pinned build can be previewed when there is exactly one verifiable cached launch profile. Complete setup and confirm the build in OneClient before installing.
 - Game Java comes from the configured runtime when available. For automatic selection, ModOrbit uses the cached launch profile or OneClient’s bundle Java major.
+
+## Bundled game settings
+
+FPS, PvP, QoL and All automatically include `hotbar.nbt` and `options.txt` when compatible. Preview lists both files under the game folder, which can differ from the mods folder in OneClient. If a OneClient folder is shared, review that destination before confirming. Existing files are backed up under `<game folder>/modorbit-settings-backup-*/originals`. An interrupted or failed settings batch can be recovered using its `recovery.txt`. A hotbar or options file identical to the bundled copy is left in place.
+
+The Desktop files are from Minecraft 1.21.11 (DataVersion 4671). Minecraft can upgrade these formats on newer supported releases. Older releases, including 1.20.1, receive explicit skips for both files and keep their existing settings. Their legacy item stacks cannot represent the modern components in the supplied hotbar, and there is no verified inverse conversion for the settings. Mod installation can still proceed. [Minecraft item-stack format change](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-20-5)
 
 ## Update installed mods
 
@@ -41,11 +47,15 @@ Use **Review OneClient-managed mods** to see the selected cluster ID, registered
 
 ModOrbit keeps imported, linked, and bundled ownership with OneClient. The native commands do not expose a transaction or per-cluster rollback restoring both files and database ownership. A ModOrbit JAR backup cannot reverse those changes, and a OneClient export is an importable copy rather than a transactional restore. The Windows GUI installation does not include the separately distributed CLI. ModOrbit’s existing preview, backups, and rollback apply to independently verifiable JAR replacements.
 
+## Forge and NeoForge
+
+Launch metadata must agree with the selected loader and exact game release. NeoForge is unavailable before 1.20.1. Older NeoForge JARs can use legacy `mods.toml`; modern NeoForge requires `neoforge.mods.toml`. ModOrbit matches both the Modrinth tags and the JAR descriptor, then checks client dependencies and Maven ranges against the selected game, provider mods and the loader. The Forge-family verifier supports JavaFML and low-code metadata and skips unrecognized language loaders, feature constraints, and Maven version expressions it cannot safely compare. Where a cached language-loader version is unavailable, the JAR is skipped if that version is required. Minecraft's loader remains responsible for loading the mods. [Forge mod metadata](https://docs.minecraftforge.net/en/1.20.x/gettingstarted/modfiles/) · [NeoForge mod metadata](https://docs.neoforged.net/docs/gettingstarted/modfiles/)
+
 ## Catalog and validation
 
 Inventory contains 61 entries across FPS, PvP and QoL. All requests those entries. Required dependencies can cross groups. Low On Fire is a resource pack and is skipped by the mod installer.
 
-Preview checks Mojang release metadata and exact Modrinth game and loader tags. It verifies candidate JARs with SHA-512 and checks Fabric manifests, including nested client JARs, dependency versions, conflicts, and active files in the destination. It conservatively skips unresolved candidates. Minecraft startup remains the final compatibility check.
+Preview checks Mojang release metadata and exact Modrinth game and loader tags. It verifies candidate JARs with SHA-512 and checks the selected loader's manifests, including supported nested JARs, dependency versions, conflicts, and active files in the destination. It conservatively skips unresolved candidates. Minecraft startup remains the final compatibility check.
 
 Mojang and Modrinth lookups require network access. Downloads are limited to 128 MiB per JAR. Installation uses create-only hard links, so the destination filesystem must support them.
 
@@ -55,7 +65,7 @@ Mojang and Modrinth lookups require network access. Downloads are limited to 128
 
 ## Build and test
 
-Use a full JDK 25 with `javac`, `jar` and `jpackage`. Set `JAVA_HOME` to an existing JDK outside your PATH. The build uses only standard JDK tools.
+Use a full JDK 25 with `javac`, `jar` and `jpackage`. To package, set `MODORBIT_DEFAULTS_DIR` to a private folder containing the reviewed game files. Set `JAVA_HOME` to an existing JDK outside your PATH. The build uses only standard JDK tools.
 
 | Host | Build the JAR and run offline tests | Also build a portable app image |
 | --- | --- | --- |
@@ -81,3 +91,12 @@ For the end-to-end Windows update fixture, use an existing Python 3 to create a 
 python fixtures\oneclient-update\setup.py work\oneclient-update-e2e
 java --enable-native-access=ALL-UNNAMED -cp dist\ModOrbit.jar UpdateTests "work\oneclient-update-e2e\clusters\Disposable Fabric"
 ```
+
+
+## Windows 2.0 Actions review build
+
+The manually dispatched **Build and verify ModOrbit 2.0 Windows x64** workflow runs unit and GUI tests on disposable instances, builds the ZIP and standalone EXE, and smoke-tests both without Java on `PATH`. It uses the hosted Windows image's JDK 25, Python, and Visual Studio x64 tools. The workflow does not create a GitHub release. GitHub requires a manually dispatched workflow to be present on the default branch before it can be run against a review branch.
+
+- With no asset ID, the workflow uses synthetic settings. The artifact is `ModOrbit-2.0-Windows-x64-fixture` and its two packages carry the `-fixture` suffix.
+- For a build with the exact Desktop defaults, first review the files for personal data. Provide the numeric ID of an accessible release asset in the original private repository. The asset must be a ZIP containing only `hotbar.nbt` and `options.txt` at its root. Select the personal-data approval in the workflow dispatch. The build checks both files against the reviewed hashes and creates `ModOrbit-2.0-Windows-x64.zip`, `ModOrbit-2.0-Standalone-Windows-x64.exe`, and `SHA256SUMS.txt` in the `ModOrbit-2.0-Windows-x64` Actions artifact.
+- The exact Desktop inputs are excluded from Git. Their options include a last-server preference, and the hotbar includes custom item names and component data. Anyone who can download the personal build can extract these bytes. Use the fixture-only build until the intended recipients and input asset are approved.

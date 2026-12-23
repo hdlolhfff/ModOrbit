@@ -12,7 +12,7 @@ final class OneClient {
     private static final String QUERY = """
         SELECT c.id, c.name, c.folder_name, c.mc_version, c.mc_loader,
                c.mc_loader_version, c.stage, s.java_path, s.launch_args, s.launch_env,
-               b.value, j.version
+               b.value, j.version, c.kind, s.game_args
         FROM clusters c
         LEFT JOIN setting_profiles s ON c.setting_profile_name = s.name
         LEFT JOIN cluster_flags b ON c.id = b.cluster_id AND b.key = 'bundle-java-override'
@@ -68,7 +68,7 @@ final class OneClient {
         Path clusters = data.resolve(CLUSTERS);
         if (!clusters.toRealPath().equals(clusters)) throw new IOException("OneClient clusters folder is redirected.");
         List<Target> targets = new ArrayList<>();
-        for (var row : WindowsSqlite.read(data.resolve(DATABASE), QUERY, 12)) {
+        for (var row : WindowsSqlite.read(data.resolve(DATABASE), QUERY, 14)) {
             Path folder;
             try {
                 folder = clusters.resolve(row.get(2));
@@ -86,35 +86,50 @@ final class OneClient {
         String id = row.get(0), name = row.get(1), game = row.get(3);
         int loaderId = Integer.parseInt(row.get(4));
         String loader = loaderId >= 0 && loaderId < LOADERS.size() ? LOADERS.get(loaderId) : "unknown";
-        String pin = row.get(5), build = pin, javaVersion = "", issue = "", installIssue = "";
+        String pin = row.get(5), build = pin, javaVersion = "", language = "", issue = "", installIssue = "";
         Path gameDir = null, mods = null;
         boolean dedicated = Files.isRegularFile(folder.resolve(".dedicated_directory"), NOFOLLOW_LINKS);
         try {
             if (!folder.toRealPath().equals(folder)) throw new IOException("OneClient cluster folder is redirected.");
-            if (!loader.equals("fabric")) throw new IOException("This cluster uses " + loader + ". ModOrbit supports Fabric.");
-            if (!Target.isSupportedGame(game)) throw new IOException("Unsupported Minecraft release: " + game);
-            if (modOverride(row.get(8), row.get(9), global.str("launch_args"), global.str("launch_env")))
+            if (!Target.supportedCombination(game,loader))
+                throw new IOException("Unsupported Minecraft / loader combination: " + game + " " + loader + ".");
+            if (modOverride(row.get(8), row.get(9), row.get(13), global.str("launch_args"), global.str("launch_env"), global.str("game_args")))
                 throw new IOException("OneClient launch settings override Fabric mod locations.");
-            Profile profile = profile(data.resolve("metadata/versions"), game, pin);
+            Profile profile = profile(data.resolve("metadata/versions"), game, loader, pin);
             build = profile.build();
-            Path modDir = folder.resolve("mods");
-            if (!Target.validBuild(build)) throw new IOException("Unsupported Fabric build: " + build);
-            if (!usesClusterMods(build)) throw new IOException("Fabric builds below 0.15 use OneClient's managed mods layout.");
+            language = profile.languageBuild();
+            gameDir = dedicated || !row.get(12).equals("0") ? folder : sharedGameDir(data, folder);
+            boolean redirects = loader.equals("fabric") && Target.validBuild(build) && usesClusterMods(build);
+            if (!redirects && !gameDir.equals(folder))
+                throw new IOException("OneClient swaps shared mods for this loader. Use an isolated or dedicated game folder.");
+            Path modDir = (redirects ? folder : gameDir).resolve("mods");
             Target.validateMods(modDir);
             mods = modDir;
-            gameDir = dedicated ? folder : null;
             javaVersion = gameJava(row, global, profile.javaVersion());
             if (!row.get(6).equals(READY_STAGE) || pin.isBlank())
                 installIssue = "Finish setting up this cluster in OneClient and confirm a Fabric build before installing.";
         } catch (IOException | RuntimeException ex) {
             issue = ex.getMessage() == null ? ex.toString() : ex.getMessage();
         }
-        return new Target(folder, name, game, loader, build, javaVersion, mods, gameDir, data, id, issue, installIssue);
+        return new Target(folder, name, game, loader, build, javaVersion, mods, gameDir, data, id, issue, installIssue, language);
+    }
+
+    static Path sharedGameDir(Path data, Path folder) throws IOException {
+        Path marker = folder.resolve(".shared_group");
+        if (Files.notExists(marker, NOFOLLOW_LINKS)) return data.resolve(".minecraft");
+        if (!Files.isRegularFile(marker, NOFOLLOW_LINKS) || Files.size(marker) > 4096)
+            throw new IOException("Cannot verify the OneClient shared-folder marker.");
+        String group = Files.readString(marker).strip();
+        if (group.isEmpty() || group.equals(".") || group.equals("..") || group.matches(".*[/\\\\:].*"))
+            throw new IOException("Invalid OneClient shared-folder name.");
+        try { return data.resolve("shared").resolve(group); }
+        catch (InvalidPathException ex) { throw new IOException("Invalid OneClient shared-folder name.", ex); }
     }
 
     private static boolean modOverride(String... settings) {
         for (String value : settings)
-            if (value.contains("fabric.modsFolder") || value.contains("fabric.addMods")) return true;
+            if (value.contains("fabric.modsFolder") || value.contains("fabric.addMods") || value.contains("--gameDir") ||
+                value.contains("fml.modFolders") || value.contains("fml.modsFolder")) return true;
         return false;
     }
 
@@ -138,35 +153,50 @@ final class OneClient {
         return "";
     }
 
-    private record Profile(String build, String javaVersion) {}
+    private record Profile(String build, String javaVersion,String languageBuild) {}
 
-    private static Profile profile(Path versions, String game, String pin) throws IOException {
-        if (!pin.isBlank() && !Target.validBuild(pin)) throw new IOException("Invalid OneClient Fabric build: " + pin);
+    private static Profile profile(Path versions, String game, String loader, String pin) throws IOException {
+        if (!pin.isBlank() && !Target.loaderBuild(pin)) throw new IOException("Invalid OneClient loader build: " + pin);
         if (!Files.isDirectory(versions)) throw new IOException("OneClient has no cached launch profiles for this cluster.");
+        String format=loader.equals("neoforge")?"neo":loader;
         List<Profile> matches = new ArrayList<>();
         try (var folders = Files.list(versions)) {
             for (Path folder : folders.filter(Files::isDirectory).toList()) {
                 String id = folder.getFileName().toString();
                 if (!id.startsWith(game + "-")) continue;
                 String build = id.substring(game.length() + 1);
-                if (!Target.validBuild(build) || (!pin.isBlank() && !pin.equals(build))) continue;
-                Path file = folder.resolve(id + ".fabric.json");
-                if (!Files.isRegularFile(file)) continue;
+                if (!Target.loaderBuild(build) || (!pin.isBlank() && !pin.equals(build))) continue;
+                Path file;
+                try (var paths=Files.list(folder)) {
+                    var candidates=paths.filter(Files::isRegularFile).filter(path->path.getFileName().toString()
+                        .matches(java.util.regex.Pattern.quote(id+"."+format)+"(?:[.]v[0-9]+)?[.]json")).toList();
+                    if(candidates.size()>1)throw new IOException("OneClient has multiple cached launch profiles for "+id+".");
+                    if(candidates.isEmpty())continue;
+                    file=candidates.getFirst();
+                }
                 Json profile = readJson(file);
-                var libraries = profile.get("libraries").list().stream().map(lib -> lib.str("name"))
-                    .filter(lib -> lib.startsWith("net.fabricmc:fabric-loader:")).toList();
+                var libraries = profile.get("libraries").list();
+                var names=libraries.stream().map(lib -> lib.str("name")).toList();
+                Set<String> coordinates=switch(loader) {
+                    case "fabric" -> Set.of("net.fabricmc:fabric-loader:" + build);
+                    case "forge" -> Set.of("net.minecraftforge:forge:"+game+"-"+build);
+                    case "neoforge" -> game.equals("1.20.1")?Set.of("net.neoforged:forge:"+game+"-"+build):
+                        Set.of("net.neoforged:neoforge:"+build);
+                    default -> Set.of();
+                };
                 if (!id.equals(profile.str("id")) || !"release".equals(profile.str("type")) ||
-                    !"net.fabricmc.loader.impl.launch.knot.KnotClient".equals(profile.str("mainClass")) ||
-                    !libraries.equals(List.of("net.fabricmc:fabric-loader:" + build)) ||
-                    profile.get("arguments").toString().contains("fabric.modsFolder") ||
-                    profile.get("arguments").toString().contains("fabric.addMods"))
-                    throw new IOException("OneClient Fabric launch profile conflicts with cluster metadata: " + id);
-                matches.add(new Profile(build, profile.get("javaVersion").str("majorVersion")));
+                    profile.str("mainClass").isBlank() ||
+                    (loader.equals("fabric")&&!"net.fabricmc.loader.impl.launch.knot.KnotClient".equals(profile.str("mainClass"))) ||
+                    names.stream().noneMatch(name->coordinates.stream().anyMatch(c->name.equals(c)||name.startsWith(c+":")||name.equals(c+"@jar"))) ||
+                    modOverride(profile.get("arguments").toString().replace("--gameDir", "")))
+                    throw new IOException("OneClient launch profile conflicts with cluster metadata: " + id);
+                matches.add(new Profile(build,profile.get("javaVersion").str("majorVersion"),
+                    Target.languageVersion(loader,game,build,libraries)));
             }
         }
         if (matches.size() != 1)
             throw new IOException("OneClient has " + (matches.isEmpty() ? "no" : "multiple") +
-                " matching cached Fabric launch profiles. Check this cluster in OneClient.");
+                " matching cached " + loader + " launch profiles. Check this cluster in OneClient.");
         return matches.getFirst();
     }
 }

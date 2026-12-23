@@ -36,22 +36,10 @@ record UpdateOwnership(String linkedPackHash, boolean takesBundles, Map<String,L
         var materialized=materialized(target.root().resolve(".oneclient-mods.json"),target.clusterId());
         Map<String,Set<String>> owners=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         readOverrides(target.root(),owners);
-        if(!isolated&&target.hotbarRoot()==null)readOverrides(sharedDir(target),owners);
+        if(!isolated&&target.hotbarRoot()==null)readOverrides(OneClient.sharedGameDir(target.oneClientData(),target.root()),owners);
         return new UpdateOwnership(cluster.getFirst(),takesBundles,Collections.unmodifiableMap(links),
             Collections.unmodifiableMap(materialized),Collections.unmodifiableMap(owners),
             readPackWants(target.root().resolve(".oneclient/modpacks.json")));
-    }
-
-    private static Path sharedDir(Target target)throws IOException{
-        Path marker=target.root().resolve(".shared_group");
-        if(Files.notExists(marker,NOFOLLOW_LINKS))return target.oneClientData().resolve(".minecraft");
-        if(!Files.isRegularFile(marker,NOFOLLOW_LINKS)||Files.size(marker)>4096)
-            throw new IOException("Cannot verify the OneClient shared-folder marker.");
-        String name=Files.readString(marker).strip();
-        if(name.isEmpty()||name.equals(".")||name.equals("..")||name.matches(".*[/\\\\:].*"))
-            throw new IOException("Invalid OneClient shared-folder name.");
-        try{return target.oneClientData().resolve("shared").resolve(name);}
-        catch(InvalidPathException ex){throw new IOException("Invalid OneClient shared-folder name.",ex);}
     }
 
     private static Map<String,String> materialized(Path path,String clusterId)throws IOException{

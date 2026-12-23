@@ -42,7 +42,7 @@ class ModUpdates extends Resolver implements AutoCloseable {
     private void validateTarget()throws IOException{
         target.revalidate();
         if(target.oneClientData()==null||!target.installIssue().isBlank())
-            throw skip(target.oneClientData()==null?"Select an initialized OneClient Fabric cluster.":target.installIssue());
+            throw skip(target.oneClientData()==null?"Select an initialized, supported OneClient cluster.":target.installIssue());
         if(!javaVersion.matches("[0-9]+([.][0-9]+)*([+-].*)?"))throw skip("Specify the target's game Java version.");
         Target.validateMods(mods);
     }
@@ -62,7 +62,7 @@ class ModUpdates extends Resolver implements AutoCloseable {
             }
             try{
                 if(hash.isEmpty())throw skip("Linked or non-regular JAR");
-                var mod=Installer.inspect(mods.resolve(name));
+                var mod=Installer.inspect(mods.resolve(name),loader,game);
                 installed.add(new Installed(name,hash,mod,new Json(null)));
                 if(Installer.client(mod.meta()))hashes.add(hash);
             }catch(IOException | RuntimeException ex){
@@ -182,15 +182,15 @@ class ModUpdates extends Resolver implements AutoCloseable {
             Path staged=Files.createTempFile(stage,"candidate-",".jar");
             Files.write(staged,data);
             try{
-                Installer.Mod candidate=Installer.inspect(staged);
+                Installer.Mod candidate=Installer.inspect(staged,loader,game);
                 String next=candidate.meta().str("version");
-                if(!Installer.client(candidate.meta())||!old.mod().meta().str("id").equals(candidate.meta().str("id")))
-                    throw skip("Replacement changes the original Fabric mod ID or client environment.");
+                if(!Installer.client(candidate.meta())||!old.mod().ids().equals(candidate.ids()))
+                    throw skip("Replacement changes the original mod ID or client environment.");
                 if(Versions.parse(next).compareTo(current)<=0)
                     throw skip("Replacement manifest does not declare a strictly newer version.");
                 var runtime=runtimeProviders();
-                if(Installer.incompatible(candidate,runtime)||!missingFabric(candidate,runtime,true).isBlank())
-                    throw skip("Replacement rejects the selected Minecraft, Fabric Loader or Java version.");
+                if(Installer.incompatible(candidate,runtime)||!missingRuntimeMods(candidate,runtime,true).isBlank())
+                    throw skip("Replacement rejects the selected Minecraft, mod loader or Java version.");
                 dependencies(version);
                 return new Change(new UpdateFiles.Replacement(old.name(),old.hash(),staged,hash),
                     oldVersion,next,jar.str("filename"),candidate,version);
@@ -218,7 +218,7 @@ class ModUpdates extends Resolver implements AutoCloseable {
     }
 
     private Map<String,Set<String>> runtimeProviders(){
-        return new HashMap<>(Map.of("minecraft",Set.of(game),"fabricloader",Set.of(target.build()),"java",Set.of(javaVersion)));
+        return Installer.runtimeProviders(game,loader,target.build(),javaVersion,target.languageBuild());
     }
 
     private void validatePlan(List<Installed> installed)throws IOException{
@@ -249,7 +249,7 @@ class ModUpdates extends Resolver implements AutoCloseable {
 
     private String validateChange(Change change,List<Installed> original,List<Installed> effective,
                                   Map<String,Set<String>> before,Map<String,Set<String>> after){
-        String problem=missingFabric(change.mod(),after,false);
+        String problem=missingRuntimeMods(change.mod(),after,false);
         if(!problem.isBlank())return problem;
         try{
             problem=missingUpstream(change.source(),effective,"");
@@ -270,10 +270,12 @@ class ModUpdates extends Resolver implements AutoCloseable {
                 if(!newOverlap.isEmpty()||Installer.overlap(change.mod(),other.mod())||
                     Installer.breaks(change.mod(),other.mod())||Installer.breaks(other.mod(),change.mod()))
                     return "Duplicate mod ID or conflict with "+other.name()+".";
-                for(Json meta:other.mod().closure())for(String id:meta.get("depends").keys()){
+                for(Json meta:other.mod().closure())for(String field:List.of("depends","optionalDepends"))for(String id:meta.get(field).keys()){
                     if(!affected.contains(id)||Objects.equals(before.get(id),after.get(id)))continue;
-                    if(!satisfies(meta.get("depends").get(id),after.getOrDefault(id,Set.of())))
-                        return other.name()+" requires "+id+" "+meta.get("depends").get(id)+".";
+                    var offered=after.getOrDefault(id,Set.of());
+                    if(field.equals("optionalDepends")&&offered.isEmpty())continue;
+                    if(!satisfies(meta.get(field).get(id),offered))
+                        return other.name()+" requires "+id+" "+meta.get(field).get(id)+".";
                 }
                 if(!other.project().isBlank()){
                     problem=missingUpstream(other.source(),effective,previous.project());
@@ -294,12 +296,10 @@ class ModUpdates extends Resolver implements AutoCloseable {
         return !versions.isEmpty()&&versions.stream().allMatch(v->Installer.accepts(rule,v));
     }
 
-    private static String missingFabric(Installer.Mod mod,Map<String,Set<String>> providers,boolean runtimeOnly){
-        for(Json meta:mod.closure())for(String id:meta.get("depends").keys()){
-            if(runtimeOnly&&!providers.containsKey(id))continue;
-            Json rule=meta.get("depends").get(id);
-            if(!satisfies(rule,providers.getOrDefault(id,Set.of())))
-                return meta.str("id")+" requires "+id+" "+rule+".";
+    private static String missingRuntimeMods(Installer.Mod mod,Map<String,Set<String>> providers,boolean runtimeOnly){
+        for(Json meta:mod.closure()){
+            String problem=Installer.dependencyProblem(meta,providers,runtimeOnly);
+            if(!problem.isBlank())return problem;
         }
         return "";
     }
