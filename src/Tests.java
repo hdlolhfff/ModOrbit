@@ -72,8 +72,8 @@ class Tests extends Installer{
             range(">=1.20","1.20+build","1.20-rc.1");
             check(accepts(Json.parse("[\"1.19\",\"1.20\"]"),"1.20"),"OR");
             check(!accepts(new Json("???"),"1.20"),"unknown range");
-            for(String loader:List.of("forge","neoforge","quilt"))
-                blocked(()->new Installer(base,"1.20",loader,s->{}),"unsupported "+loader);
+            blocked(()->new Installer(base,"1.20","quilt",s->{}),"unsupported Quilt loader");
+            blocked(()->new Installer(base,"1.20","neoforge",s->{}),"NeoForge unavailable before 1.20.1");
             var old=jar("lib","");
             var bad=jar("app",",\"depends\":{\"lib\":\">=2\"}");
             var ok=jar("app",",\"depends\":{\"lib\":\">=1\"}");
