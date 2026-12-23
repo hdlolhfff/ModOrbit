@@ -1,9 +1,9 @@
-name: Build and verify ModOrbit 2.0 Windows x64
+name: Build and verify ModOrbit 2.1 Windows x64
 
 on:
   push:
     branches:
-      - 'release/2.0'
+      - 'release/2.1'
   workflow_dispatch:
     inputs:
       defaults_asset_id:
@@ -60,7 +60,7 @@ jobs:
       - name: Save tested review artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ModOrbit-2.0-Windows-x64${{ steps.build.outputs.suffix }}
+          name: ModOrbit-2.1-Windows-x64${{ steps.build.outputs.suffix }}
           path: ${{ steps.build.outputs.assets }}
           if-no-files-found: error
           retention-days: 7

@@ -33,14 +33,19 @@ final class GameDefaults {
         List<String> rows=new ArrayList<>();
         List<UpdateFiles.Replacement> changes=new ArrayList<>();
         try{
-            if(Versions.parse(game).compareTo(Versions.parse(SOURCE_GAME))<0)
-                throw new IOException("Created for Minecraft "+SOURCE_GAME+". This older release cannot safely downgrade the hotbar item components or options.");
+            boolean older=Versions.parse(game).compareTo(Versions.parse(SOURCE_GAME))<0;
             if(directory==null)throw new IOException("The instance has no verified game directory.");
             Target.validateDirectory(directory,"Game");
             if(!Files.isDirectory(directory,NOFOLLOW_LINKS))throw new IOException("The game directory does not exist.");
             for(String name:NAMES){
-                byte[] content=resource(name);
                 Path dest=directory.resolve(name);
+                if(older&&name.equals("options.txt")){
+                    rows.add("SKIP  "+dest+"  (Minecraft "+SOURCE_GAME+" options cannot safely downgrade. Existing file stays in place.)");
+                    continue;
+                }
+                if(older)
+                    rows.add("WARNING  "+name+" uses Minecraft "+SOURCE_GAME+" item data that may not work in "+game+". ModOrbit uses the bundled file as-is.");
+                byte[] content=resource(name);
                 String old=null;
                 if(!Files.notExists(dest,NOFOLLOW_LINKS)){
                     if(!Files.isRegularFile(dest,NOFOLLOW_LINKS))

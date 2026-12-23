@@ -1,4 +1,4 @@
-"""Build the native x64 standalone launcher from a verified ModOrbit 2.0 ZIP."""
+"""Build the native x64 standalone launcher from a verified ModOrbit 2.1 ZIP."""
 
 import argparse
 import ctypes
@@ -14,14 +14,14 @@ import subprocess
 import tempfile
 import zipfile
 
-APP_VERSION = "2.0"
+APP_VERSION = "2.1"
 MAGIC = b"MORBIT02"
 XPRESS_HUFF = 4
 ERROR_INSUFFICIENT_BUFFER = 122
 
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="2.0.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
+  <assemblyIdentity version="2.1.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
       <requestedExecutionLevel level="asInvoker" uiAccess="false" />
@@ -79,7 +79,7 @@ def make_payload(source, work, expected):
     with zipfile.ZipFile(source) as archive:
         cfg = archive.read("ModOrbit/app/ModOrbit.cfg").decode("utf-8-sig")
         if f"java-options=-Djpackage.app-version={APP_VERSION}" not in cfg.splitlines():
-            raise ValueError("Expected a ModOrbit 2.0 app image")
+            raise ValueError("Expected a ModOrbit 2.1 app image")
         with zipfile.ZipFile(io.BytesIO(archive.read("ModOrbit/app/ModOrbit.jar"))) as app:
             for name in ("hotbar.nbt", "options.txt"):
                 app.getinfo("game-defaults/" + name)
@@ -105,7 +105,7 @@ def make_payload(source, work, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--zip", required=True, type=Path, help="Verified 2.0 ZIP")
+    parser.add_argument("--zip", required=True, type=Path, help="Verified 2.1 ZIP")
     parser.add_argument("--sha256", required=True, help="Reviewed SHA-256 of the input ZIP")
     parser.add_argument("--output", required=True, type=Path, help="New output EXE")
     toolchain = parser.add_mutually_exclusive_group(required=True)
@@ -130,8 +130,8 @@ def main():
 101 RCDATA "payload.bin"
 102 RCDATA "payload.sha256"
 1 VERSIONINFO
-FILEVERSION 2,0,0,0
-PRODUCTVERSION 2,0,0,0
+FILEVERSION 2,1,0,0
+PRODUCTVERSION 2,1,0,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -140,9 +140,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "ModOrbit Standalone"
-      VALUE "FileVersion", "2.0.0.0"
+      VALUE "FileVersion", "2.1.0.0"
       VALUE "ProductName", "ModOrbit"
-      VALUE "ProductVersion", "2.0"
+      VALUE "ProductVersion", "2.1"
     END
   END
   BLOCK "VarFileInfo"

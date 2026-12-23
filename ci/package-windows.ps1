@@ -5,10 +5,10 @@ function Assert-Exit($step) {
 }
 
 switch ("$env:GITHUB_EVENT_NAME/$env:GITHUB_REF") {
-    'push/refs/heads/release/2.0' {
+    'push/refs/heads/release/2.1' {
         if ($env:MODORBIT_PERSONAL_INPUT -cne 'false') { throw 'The review branch requires disposable fixtures.' }
     }
-    'push/refs/heads/release/2.0-personal' {
+    'push/refs/heads/release/2.1-personal' {
         if ($env:MODORBIT_PERSONAL_INPUT -cne 'true') { throw 'The personal branch requires the exact reviewed Desktop defaults.' }
     }
     { $_ -like 'workflow_dispatch/*' } {
@@ -55,7 +55,7 @@ try {
 } finally { $appJar.Dispose() }
 $clusters = @('Fabric Shared','Forge Legacy','NeoForge Isolated') | ForEach-Object { Join-Path $oneClient "clusters\$_" }
 & $java --enable-native-access=ALL-UNNAMED -cp 'dist/ModOrbit.jar' DefaultsGuiTest @clusters
-Assert-Exit 'Testing presets, all three loaders, backup, and the 1.20.1 settings skip'
+Assert-Exit 'Testing presets, all three loaders, hotbar backup, and the older options skip'
 
 $anotherFixture = Join-Path $scratch 'oneclient-updater'
 python fixtures/oneclient-update/setup.py $anotherFixture
@@ -65,8 +65,8 @@ Assert-Exit 'Testing existing-mod updates'
 
 $assets = (New-Item -Path (Join-Path $scratch 'assets') -ItemType Directory).FullName
 $suffix = if ($env:MODORBIT_PERSONAL_INPUT -eq 'true') { '' } else { '-fixture' }
-$zip = Join-Path $assets "ModOrbit-2.0-Windows-x64$suffix.zip"
-$exe = Join-Path $assets "ModOrbit-2.0-Standalone-Windows-x64$suffix.exe"
+$zip = Join-Path $assets "ModOrbit-2.1-Windows-x64$suffix.zip"
+$exe = Join-Path $assets "ModOrbit-2.1-Standalone-Windows-x64$suffix.exe"
 [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $native 'ModOrbit'), $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
 try {

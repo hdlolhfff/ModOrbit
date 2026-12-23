@@ -1,4 +1,4 @@
-.github/workflows/windows-2.0.yml
+.github/workflows/windows-2.1.yml
 PAYLOAD.txt
 README.md
 build.cmd

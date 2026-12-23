@@ -109,15 +109,5 @@ class LoaderTests {
         Tests.check(resolver.resolve("sample","").version().equals("exact"),"Modrinth exact game and loader filtering");
         Tests.blocked(()->resolver.resolve("sample","neo"),"wrong loader pinned release rejected");
 
-        Path zero=Files.createDirectory(base.resolve("defaults-old"));
-        var target=new Target(zero,"Old test","1.20.1","forge","47.4.32","17",zero.resolve("mods"),zero,null,"","","");
-        Files.writeString(zero.resolve("options.txt"),"old options");
-        Files.writeString(zero.resolve("hotbar.nbt"),"old hotbar");
-        var skipped=GameDefaults.prepare(target,"1.20.1",zero);
-        Tests.check(skipped.changes().isEmpty()&&skipped.report().size()==2&&skipped.report().stream().allMatch(
-            line->line.contains("cannot safely downgrade")),"1.20.1 reports both files as unsafe to downgrade");
-        skipped.install(()->{},s->{});
-        Tests.check(Files.readString(zero.resolve("options.txt")).equals("old options")&&
-            Files.readString(zero.resolve("hotbar.nbt")).equals("old hotbar"),"older target files preserved");
     }
 }
