@@ -1,20 +1,24 @@
 import java.io.*;
 import java.net.*;
 import java.util.*;
-import java.util.regex.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 class Resolver {
     static final String MR="https://api.modrinth.com/v2/";
-    static final String GH="https://api.github.com/repos/";
     static final int LIMIT=128*1024*1024;
-    static byte[] fetch(String url,int limit)throws IOException{
+    static URLConnection connection(String url)throws IOException{
         URI uri=URI.create(url);
-        if(!"https".equals(uri.getScheme())||!Set.of("api.modrinth.com","cdn.modrinth.com","api.github.com","github.com","maven.meteordev.org","piston-meta.mojang.com").contains(uri.getHost()))
+        if(!"https".equals(uri.getScheme())||!Set.of("api.modrinth.com","cdn.modrinth.com","piston-meta.mojang.com").contains(uri.getHost()))
             throw new IOException("Untrusted URL "+url);
         URLConnection c=uri.toURL().openConnection();
         c.setConnectTimeout(10000);c.setReadTimeout(30000);
         c.setRequestProperty("User-Agent","ModOrbit/1.0 (local desktop installer)");
+        return c;
+    }
+    static byte[] fetch(String url,int limit)throws IOException{
+        return readResponse(connection(url),limit);
+    }
+    static byte[] readResponse(URLConnection c,int limit)throws IOException{
         try(var in=c.getInputStream()){
             byte[] data=in.readNBytes(limit+1);
             if(data.length>limit)throw new IOException("Size limit exceeded");
@@ -33,19 +37,35 @@ class Resolver {
             throw skip("Not a confirmed Minecraft release "+game);
     }
     record Need(String id,String pin){}
+    record Dependencies(List<Need> required,List<Need> incompatible){}
+    Dependencies dependencies(Json version)throws IOException{
+        var declarations=version.get("dependencies");
+        if(declarations.value()!=null && !(declarations.value() instanceof List))
+            throw skip("Invalid dependency metadata");
+        List<Need> required=new ArrayList<>(), incompatible=new ArrayList<>();
+        for(Json entry:declarations.list()){
+            String type=entry.str("dependency_type");
+            if(!Set.of("required","incompatible").contains(type))continue;
+            String project=entry.str("project_id"),pin=entry.str("version_id");
+            if(!pin.isEmpty())valid(pin);
+            if(project.isEmpty()&&!pin.isEmpty())
+                project=Json.parse(read(MR+"version/"+pin)).str("project_id");
+            (type.equals("required")?required:incompatible).add(new Need(valid(project),pin));
+        }
+        return new Dependencies(required,incompatible);
+    }
     record FileSpec(String id,String version,String name,String url,String hash,List<Need> needs,List<Need> conflicts){}
     final String game,loader;
     Resolver(String game,String loader){this.game=game;this.loader=loader;}
     static String id(Json m){
         String u=m.str("url");
-        if(u.startsWith("https://modrinth.com/mod/"))return u.substring(u.lastIndexOf('/')+1);
-        return switch(m.str("name")){
-            case "Baritone" -> u.contains("github")?"baritone":"meteor-baritone";
-            case "Meteor Client" -> "meteor";
-            case "Meteor+" -> "plus";
-            default -> "unknown-"+m.str("name");
-        };
+        return u.substring(u.lastIndexOf('/')+1);
     }
+    static final List<String> CATEGORIES=List.of("FPS","PvP","QoL");
+    // These retired catalog projects must also stay out of transitive downloads.
+    static final Set<String> EXCLUDED_PROJECTS=Set.of(
+        "q4fx1eTg","TQTTVgYE","L0bOPIqR","jE0SjGuf","BS28IdgO","CWqLEOPt",
+        "aEK1KhsC","C5ECgibq","TsB0rgEK","rynRpwv0","OhduvhIc","rIC2XJV4");
     static IOException skip(String reason){return new IOException(reason);}
     static String valid(String id)throws IOException{
         if(!id.matches("[a-zA-Z0-9_-]+"))throw skip("Missing or unsafe project ID");
@@ -56,16 +76,13 @@ class Resolver {
         if(aliases.containsKey(input))return aliases.get(input);
         Json project=Json.parse(read(MR+"project/"+valid(input)));
         String key=valid(project.str("id"));
+        if(EXCLUDED_PROJECTS.contains(key))throw skip("Project is excluded from this catalog");
         if(!input.equals(key)&&!input.equalsIgnoreCase(project.str("slug")))throw skip("Project mismatch");
         aliases.put(input,key);
         aliases.put(key,key);
         return key;
     }
     FileSpec resolve(String id,String pin)throws IOException{
-        if(id.equals("baritone")||id.equals("plus"))return github(id);
-        if(id.equals("meteor"))return meteor();
-        if(id.equals("meteor-baritone"))throw skip("CurseForge fork unverified. Standalone Baritone considered separately");
-        if(id.startsWith("unknown-"))throw skip("No verified release feed for source entry");
         return candidate(id,pin,true);
     }
     Map<String,Set<String>> unsuitable=new HashMap<>();
@@ -83,14 +100,8 @@ class Resolver {
                 if((!f.str("primary").equals("true")&&v.get("files").list().size()!=1)||!f.str("filename").endsWith(".jar"))continue;
                 String hash=f.get("hashes").str("sha512");
                 if(!hash.matches("[0-9a-f]{128}"))continue;
-                List<Need> required=new ArrayList<>(), incompatible=new ArrayList<>();
-                for(Json d:v.get("dependencies").list()){
-                    String type=d.str("dependency_type");
-                    if(!Set.of("required","incompatible").contains(type))continue;
-                    String project=d.str("project_id"),version=d.str("version_id");
-                    if(project.isEmpty()&&!version.isEmpty())project=Json.parse(read(MR+"version/"+valid(version))).str("project_id");
-                    (type.equals("required")?required:incompatible).add(new Need(valid(project),version));
-                }
+                Dependencies deps=dependencies(v);
+                List<Need> required=deps.required(), incompatible=deps.incompatible();
                 // Only discard this candidate. Never mark a project globally
                 // unsupported because another mod asks for an impossible pin.
                 if(checkPins)for(Need dep:required)if(!dep.pin.isEmpty()){
@@ -110,48 +121,18 @@ class Resolver {
         }
         throw skip("No verified unambiguous JAR for "+game+" / "+loader+(pin.isEmpty()?"":" pinned "+pin)+unavailable);
     }
-    FileSpec github(String id)throws IOException{
-        boolean bar=id.equals("baritone");
-        if(!bar&&!loader.equals("fabric"))throw skip("Meteor+ requires Fabric");
-        String repo=bar?"cabaletta/baritone":"MeteorClientPlus/MeteorPlus";
-        for(int page=1;page<=5;page++){
-            var releases=Json.parse(read(GH+repo+"/releases?per_page=100"+(page==1?"":"&page="+page))).list();
-            for(Json r:releases){
-                if("true".equals(r.str("draft")))continue;
-                if(bar){
-                    Matcher m=Pattern.compile("^For Minecraft ([0-9., and]+?)(?: only)?\\.(?:\\s|$)").matcher(r.str("body"));
-                    if(!m.find()||!Arrays.asList(m.group(1).split("[, and]+")).contains(game))continue;
-                }else if(!r.str("name").startsWith(game+" |"))continue;
-                for(Json a:r.get("assets").list()){
-                    String name=a.str("name");
-                    if(!name.startsWith(bar?"baritone-standalone-"+loader+"-":"meteor-plus-")||!name.endsWith(".jar"))continue;
-                    String hash=a.str("digest").replaceFirst("^sha256:","");
-                    if(hash.isEmpty())for(Json sum:r.get("assets").list())if(sum.str("name").equals("checksums.txt"))
-                        for(String line:read(sum.str("browser_download_url")).lines().toList()){
-                            String[] parts=line.trim().split("\\s+");
-                            if(parts.length==2&&parts[1].equals(name))hash=parts[0];
-                        }
-                    if(hash.matches("[a-f0-9]{40}|[a-f0-9]{64}"))
-                        return new FileSpec(id,r.str("tag_name"),name,a.str("browser_download_url"),hash,
-                            bar?List.of():List.of(new Need("meteor","")),List.of());
-                }
-            }
-            if(releases.size()<100)break;
-        }
-        throw skip("No exact checksummed GitHub release for "+game+" / "+loader);
-    }
-    FileSpec meteor()throws IOException{
-        if(!loader.equals("fabric"))throw skip("Meteor requires Fabric");
-        String base="https://maven.meteordev.org/snapshots/meteordevelopment/meteor-client/"+game+"-SNAPSHOT/";
-        Matcher m=Pattern.compile("<snapshotVersion>\\s*<extension>jar</extension>\\s*<value>([0-9.-]+)</value>").matcher(read(base+"maven-metadata.xml"));
-        if(!m.find()||!m.group(1).startsWith(game+"-"))throw skip("No exact Meteor snapshot");
-        String name="meteor-client-"+m.group(1)+".jar";
-        String hash=read(base+name+".sha256").trim();
-        if(!hash.matches("[a-f0-9]{64}"))throw skip("Missing Meteor SHA-256");
-        return new FileSpec("meteor",m.group(1),name,base+name,hash,List.of(),List.of());
-    }
     static List<Json> inventory()throws IOException{
-        try(var in=Resolver.class.getResourceAsStream("/inventory.json")){return Json.parse(new String(in.readAllBytes(),UTF_8)).list();}
+        try(var in=Resolver.class.getResourceAsStream("/inventory.json")){
+            if(in==null)throw skip("Missing bundled inventory");
+            var entries=Json.parse(new String(in.readAllBytes(),UTF_8)).list();
+            for(Json entry:entries){
+                if(!CATEGORIES.contains(entry.str("category")) ||
+                    !entry.str("url").matches("https://modrinth[.]com/mod/[a-zA-Z0-9_-]+") ||
+                    EXCLUDED_PROJECTS.contains(id(entry)))
+                    throw skip("Unexpected project in bundled inventory");
+            }
+            return entries;
+        }
     }
     Map<String,FileSpec> files=new LinkedHashMap<>();
     Map<String,String> failed=new LinkedHashMap<>();

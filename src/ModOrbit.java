@@ -5,6 +5,7 @@ import java.awt.event.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.List;
+import java.util.stream.Stream;
 import java.io.*;
 
 public class ModOrbit extends JFrame {
@@ -14,10 +15,14 @@ public class ModOrbit extends JFrame {
     JTextField game=new JTextField(7),build=new JTextField(7),runtime=new JTextField(7);
     List<JToggleButton> groups=new ArrayList<>();
     JTextArea output=new JTextArea(17,70);
-    JButton browse=new JButton("Browse…"),preview=new JButton("Preview & verify"),install=new JButton("Install"),bars=new JButton("Import hotbar…"),catalog=new JButton("Inventory");
+    JButton browse=new JButton("Browse…"),preview=new JButton("Preview & verify"),install=new JButton("Install"),bars=new JButton("Import hotbar…"),catalog=new JButton("Inventory"),refresh=new JButton("Refresh");
+    JButton checkUpdates=new JButton("Check for updates"),applyUpdates=new JButton("Apply updates");
+    JButton reviewManaged=new JButton("Review OneClient-managed mods");
     JLabel status=new JLabel("Choose a target and one or more groups");
+    JTextField destination=new JTextField(65);
     JPanel controls=new JPanel();
     Installer plan;
+    ModUpdates updatePlan;
     boolean busy;
     record Selection(Target target,String game,String loader,String build,String runtime,List<String> categories){}
     Selection approved;
@@ -38,98 +43,190 @@ public class ModOrbit extends JFrame {
         var heading=row(brand,new JLabel("    /    Fabric  •  Java Edition                                 "),catalog,bars);
         heading.setBorder(new MatteBorder(0,0,2,0,green));
         targets.setPreferredSize(new Dimension(590,30));
-        row(new JLabel("Target"),targets,browse);
+        row(new JLabel("Target"),targets,browse,refresh);
+        destination.setEditable(false);
+        row(new JLabel("Mods"),destination);
         row(new JLabel("Game"),game,new JLabel("Loader"),loaders,new JLabel("Build"),build,new JLabel("Game Java"),runtime);
         var menu=row(new JLabel("Include   "));
-        for(String cat:List.of("FPS","PvP","QoL","Hacks","All")){
+        for(String cat:Stream.concat(Resolver.CATEGORIES.stream(),Stream.of("All")).toList()){
             var b=new JToggleButton(cat);groups.add(b);menu.add(b);
             b.addActionListener(e->{b.setForeground(b.isSelected()?Color.BLACK:white);b.setBackground(b.isSelected()?green:panel);});
         }
         menu.add(preview);menu.add(install);install.setBackground(green);install.setForeground(Color.BLACK);install.setEnabled(false);
+        row(new JLabel("Installed mods"),checkUpdates,applyUpdates,reviewManaged);
         body.add(controls,BorderLayout.NORTH);
         output.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));output.setEditable(false);
         output.setBackground(bg);output.setForeground(white);output.setMargin(new Insets(10,10,10,10));
         output.setLineWrap(true);output.setWrapStyleWord(true);
         body.add(new JScrollPane(output));status.setForeground(green);body.add(status,BorderLayout.SOUTH);
-        var detected=Target.find();
-        for(Target t:detected)targets.addItem(t);
-        targets.setSelectedIndex(detected.size()==1?0:-1);
-        targets.addActionListener(e->select());select();
+        targets.addActionListener(e->select());
+        refresh.addActionListener(e->refreshTargets());
         browse.addActionListener(e->{
-            JFileChooser fc=new JFileChooser();fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-            if(fc.showOpenDialog(this)==0)try{
-                var t=Target.open(fc.getSelectedFile().toPath());targets.addItem(t);targets.setSelectedItem(t);
+            JFileChooser fc=new JFileChooser();
+            fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            try{
+                Path data=OneClient.defaultData();
+                if(data!=null && Files.isDirectory(data.resolve(OneClient.CLUSTERS)))
+                    fc.setCurrentDirectory(data.resolve(OneClient.CLUSTERS).toFile());
+            }catch(IOException ignored){}
+            if(fc.showOpenDialog(this)==JFileChooser.APPROVE_OPTION)try{
+                var found=Target.browse(fc.getSelectedFile().toPath());
+                if(found.isEmpty())throw new IOException("No registered OneClient clusters in this folder.");
+                for(Target t:found){
+                    for(int i=targets.getItemCount()-1;i>=0;i--)
+                        if(targets.getItemAt(i).root().equals(t.root()))targets.removeItemAt(i);
+                    targets.addItem(t);
+                }
+                targets.setSelectedItem(found.size()==1?found.getFirst():null);
             }catch(Exception ex){error(ex);}
         });
-        catalog.addActionListener(e->{try{inventory();}catch(Exception ex){error(ex);}});
+        catalog.addActionListener(e->{try{discard();inventory();}catch(Exception ex){error(ex);}});
         bars.addActionListener(e->hotbar());
+        reviewManaged.addActionListener(e->{
+            var target=(Target)targets.getSelectedItem();
+            if(target==null)return;
+            discard();
+            output.setText("");
+            runTask(()->log(UpdateOwnership.read(target).review(target)));
+        });
+        checkUpdates.addActionListener(e->{try{previewUpdates(selection());}catch(Exception ex){error(ex);}});
+        applyUpdates.addActionListener(e->{try{applyUpdates(selection());}catch(Exception ex){error(ex);}});
         preview.addActionListener(e->{try{preview(selection());}catch(Exception ex){error(ex);}});
         install.addActionListener(e->{try{
-            if(!selection().equals(approved))throw new IOException("Selection changed. Preview again");
+            Selection selected=selection();
+            if(!selected.equals(approved))throw new IOException("Selection changed. Preview again");
+            if(!selected.target.installIssue().isBlank())throw new IOException(selected.target.installIssue());
             if(yes("Install "+(plan.files.size()-plan.reused.size())+" active JARs into "+plan.mods+"?\nClose Minecraft first. Existing files stay untouched.")){
-                runTask(()->{try{plan.install();}finally{SwingUtilities.invokeLater(this::discard);}});
+                runTask(()->{try{selected.target.revalidate();plan.install();}finally{SwingUtilities.invokeLater(this::discard);}});
             }
         }catch(Exception ex){error(ex);}});
-        Theme.install(this);inventory();pack();setMinimumSize(getSize());setLocationRelativeTo(null);
+        Theme.install(this);inventory();refreshTargets();pack();setMinimumSize(getSize());setLocationRelativeTo(null);
     }
+    void refreshTargets(){
+        discard();
+        Target previous=(Target)targets.getSelectedItem();
+        targets.removeAllItems();
+        String problem="";
+        try{
+            Path data=OneClient.defaultData();
+            if(data!=null)for(Target t:OneClient.discover(data))targets.addItem(t);
+        }catch(Exception ex){problem="OneClient discovery: "+ex.getMessage();}
+        for(Target t:Target.findPrism())targets.addItem(t);
+        targets.setSelectedIndex(targets.getItemCount()==1?0:-1);
+        if(previous!=null)for(int i=0;i<targets.getItemCount();i++){
+            if(targets.getItemAt(i).root().equals(previous.root())){targets.setSelectedIndex(i);break;}
+        }
+        select();
+        if(!problem.isBlank())status.setText(problem);
+    }
+
     void select(){
+        discard();
         Target t=(Target)targets.getSelectedItem();
         game.setText(t==null?"":t.game());runtime.setText(t==null?"":t.javaVersion());build.setText(t==null?"":t.build());
-        loaders.setText(t==null||t.loader().isBlank()?"Fabric":t.loader());
+        loaders.setText(t==null?"—":t.loader().isBlank()?"Fabric":t.loader());
+        destination.setText(t==null||t.mods()==null?"":t.mods().toString());
+        destination.setCaretPosition(0);
         game.setEditable(t!=null&&t.game().isBlank());
-        build.setEditable(t!=null&&t.build().isBlank());
+        build.setEditable(t!=null&&t.build().isBlank()&&t.oneClientData()==null);
+        runtime.setEditable(t!=null&&(t.oneClientData()==null||t.javaVersion().isBlank()));
+        updateTargetActions();
     }
+
+    void updateTargetActions(){
+        Target t=(Target)targets.getSelectedItem();
+        boolean available=t!=null&&t.issue().isBlank();
+        preview.setEnabled(available);
+        bars.setEnabled(available&&t.hotbarRoot()!=null&&(t.game().isBlank()||t.game().equals("1.21.11")));
+        install.setEnabled(available&&t.installIssue().isBlank()&&plan!=null&&plan.files.size()>plan.reused.size());
+        checkUpdates.setEnabled(available&&t.oneClientData()!=null&&t.installIssue().isBlank());
+        reviewManaged.setEnabled(t!=null&&t.oneClientData()!=null);
+        applyUpdates.setEnabled(checkUpdates.isEnabled()&&updatePlan!=null&&!updatePlan.changes.isEmpty());
+        status.setText(t==null?"Choose a target and one or more groups":
+            !t.issue().isBlank()?t.issue():!t.installIssue().isBlank()?t.installIssue():"Choose groups to install or check installed mods for updates");
+    }
+
     void inventory()throws Exception{
-        output.setText("SOURCE    hacks   /   1.21.11   /   Fabric     •     79 entries\n\n"+
-            "All includes formerly disabled mods as ACTIVE candidates.\n"+
-            "Preview downloads and checks JARs in temporary storage.\nConfirm the target and game Java version. Close Minecraft before installing.\n\n");
-        for(Json m:Resolver.inventory())output.append(String.format("%-7s %-27s %s%s%n",m.str("category"),m.str("name"),m.str("filename").endsWith(".disabled")?"[DISABLED]  ":"",m.str("version")));
+        var entries=Resolver.inventory();
+        output.setText("INVENTORY   /   "+entries.size()+" entries\n\n"+
+            "All includes FPS, PvP and QoL. Preview verifies candidate JARs in temporary storage.\n\n");
+        for(Json m:entries)output.append(String.format("%-7s %-27s %s%n",m.str("category"),m.str("name"),m.str("version")));
         output.setCaretPosition(0);
     }
-    static String label(Json m){return String.format("%-6s  %-25s  %s",m.str("category"),m.str("name"),m.str("filename").endsWith(".disabled")?"[SOURCE DISABLED → ACTIVE REQUEST]":"");}
+
     Selection selection()throws Exception{
         Target t=(Target)targets.getSelectedItem();if(t==null)throw new IOException("Choose a target");
-        t.writable();
-        if(!t.loader().isEmpty()&&!t.loader().equals("fabric"))throw new IOException("Only Fabric is supported");
-        if(!Target.open(t.root()).equals(t))throw new IOException("Instance changed. Browse again");
+        t.revalidate();
         String g=game.getText().trim();
-        if(!g.matches("(1\\.(1[6-9]|[2-9][0-9])|2[6-9]\\.[0-9]+|[3-9][0-9]\\.[0-9]+)(\\.[0-9]+)?"))throw new IOException("Enter an exact release, 1.16 or later");
+        if(!Target.isSupportedGame(g))throw new IOException("Enter an exact release, 1.16 or later");
         return new Selection(t,g,"fabric",build.getText().trim(),runtime.getText().trim(),groups.stream().filter(AbstractButton::isSelected).map(AbstractButton::getText).toList());
     }
     void preview(Selection s)throws Exception{
-        if(s.categories.isEmpty()||!s.build.matches("[0-9]+([.][0-9]+)+")||!s.runtime.matches("[0-9]+([.][0-9]+)*([+-].*)?"))throw new IOException("Select groups and specify loader build and game Java");
-        discard();output.setText(s.target.root()+"\n"+s.game+"   "+s.loader+" "+s.build+"   Java "+s.runtime+"\n");
+        if(s.categories.isEmpty()||!Target.validBuild(s.build)||!s.runtime.matches("[0-9]+([.][0-9]+)*([+-].*)?"))throw new IOException("Select groups and specify loader build and game Java");
+        discard();output.setText(s.target.mods()+"\n"+s.game+"   "+s.loader+" "+s.build+"   Java "+s.runtime+"\n");
         runTask(()->{
-            Installer p=new Installer(s.target.root(),s.game,s.loader,this::log);
+            s.target.revalidate();
+            Installer p=new Installer(s.target.mods().getParent(),s.game,s.loader,this::log);
             try{
                 p.loaderVersion=s.build;p.javaVersion=s.runtime;
                 p.verifyGame();
                 Map<String,String> labels=new HashMap<>();
                 for(Json m:Resolver.inventory())if(s.categories.contains("All")||s.categories.contains(m.str("category"))){
                     String id=Resolver.id(m);labels.put(id,m.str("name"));
-                    log(label(m)+"   "+id);p.add(id,"");
+                    log(m.str("category")+"  "+m.str("name")+"   "+id);p.add(id,"");
                 }
                 p.prepare();
                 p.failed.forEach((k,v)->log("SKIP   "+labels.getOrDefault(k,k)+" ["+k+"]  "+v));
                 p.reused.forEach(k->log("PRESERVED   "+k+"   Identical verified active JAR"));
                 p.files.forEach((k,f)->{if(!p.reused.contains(k))log("READY  "+labels.getOrDefault(k,"dependency")+"  "+f.name()+"  "+f.version());});
                 log("\nPREVIEW   "+(p.files.size()-p.reused.size())+" ready   /   "+p.failed.size()+" skipped   /   "+p.mods);
+                if(!s.target.installIssue().isBlank())log(s.target.installIssue());
                 plan=p;approved=s;
             }catch(Exception ex){p.close();throw ex;}
         });
     }
+    void previewUpdates(Selection s)throws IOException{
+        if(s.target.oneClientData()==null||!s.target.installIssue().isBlank())
+            throw new IOException("Select an initialized OneClient Fabric cluster.");
+        discard();
+        output.setText("EXISTING MODS   /   "+s.target.mods()+"\n"+s.game+"   "+s.loader+" "+s.build+"   Java "+s.runtime+"\n\n");
+        runTask(()->{
+            ModUpdates updates=new ModUpdates(s.target,s.runtime,this::log);
+            try{
+                updates.preview();
+                updatePlan=updates;
+            }catch(Exception ex){updates.close();throw ex;}
+        });
+    }
+
+    void applyUpdates(Selection s)throws IOException{
+        ModUpdates updates=updatePlan;
+        if(updates==null||!s.target.equals(updates.target)||!s.runtime.equals(updates.javaVersion))
+            throw new IOException("Selection changed. Check for updates again.");
+        if(yes("Replace "+updates.changes.size()+" verified JAR(s) in "+updates.mods+
+            "?\nClose Minecraft and OneClient first. Backups will be saved next to the mods folder.")){
+            runTask(()->{try{updates.apply();}finally{SwingUtilities.invokeLater(this::discard);}});
+        }
+    }
+
     void hotbar(){
         try{
             Selection s=selection();
-            Path hot=Target.prism().resolve("instances/hacks/minecraft/hotbar.nbt");
-            if(!Files.isRegularFile(hot)){
-                var fc=new JFileChooser();if(fc.showOpenDialog(this)!=0)return;hot=fc.getSelectedFile().toPath();
-            }
-            Path source=hot;
-            if(yes("Import "+hot+" into "+s.target.root()+"?\n1.21.11 only. Existing hotbars remain active with a backup and separate candidate."))runTask(()->log(Installer.hotbar(source,s.target.root(),s.game)));
+            Path root=s.target.hotbarRoot();
+            if(root==null)throw new IOException("Choose a target with a dedicated game folder for hotbar import.");
+            var fc=new JFileChooser();
+            if(fc.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;
+            Path source=fc.getSelectedFile().toPath();
+            if(yes("Import "+source+" into "+root+"?\n1.21.11 only. Existing hotbars remain active with a backup and separate candidate."))
+                runTask(()->{s.target.revalidate();log(Installer.hotbar(source,root,s.game));});
         }catch(Exception ex){error(ex);}
     }
-    void discard(){if(plan!=null)try{plan.close();}catch(Exception ex){log(ex.toString());}plan=null;approved=null;install.setEnabled(false);}
+    void discard(){
+        if(plan!=null)try{plan.close();}catch(IOException ex){log(ex.toString());}
+        if(updatePlan!=null)try{updatePlan.close();}catch(IOException ex){log(ex.toString());}
+        plan=null;approved=null;updatePlan=null;
+        install.setEnabled(false);applyUpdates.setEnabled(false);
+    }
     boolean yes(String text){return JOptionPane.showConfirmDialog(this,text,"ModOrbit",JOptionPane.YES_NO_OPTION)==0;}
     void error(Exception ex){JOptionPane.showMessageDialog(this,ex.toString(),"ModOrbit",JOptionPane.ERROR_MESSAGE);}
     void log(String text){SwingUtilities.invokeLater(()->{output.append(text+"\n");output.setCaretPosition(output.getDocument().getLength());});}
@@ -144,7 +241,8 @@ public class ModOrbit extends JFrame {
                 busy=false;glass.setVisible(false);
                 for(Component row:controls.getComponents())for(Component c:((Container)row).getComponents())c.setEnabled(true);
 
-                install.setEnabled(plan!=null&&plan.files.size()>plan.reused.size());status.setText("Finished    /    Review the report above");
+                updateTargetActions();
+                if(status.getText().equals("Choose groups to install or check installed mods for updates"))status.setText("Finished    /    Review the report above");
             });}
         });
     }
@@ -154,7 +252,7 @@ public class ModOrbit extends JFrame {
                 UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
                 var app=new ModOrbit();app.setVisible(true);
                 if(args.length>0&&args[0].equals("--smoke")){if(args.length>1){
-                    app.groups.get(0).doClick();app.groups.get(3).doClick();
+                    app.groups.get(0).doClick();app.groups.getLast().doClick();
                     var img=new java.awt.image.BufferedImage(app.getWidth(),app.getHeight(),1);
                     app.paint(img.createGraphics());javax.imageio.ImageIO.write(img,"png",new File(args[1]));
                 }

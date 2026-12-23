@@ -21,11 +21,14 @@ class Tests extends Installer{
     Map<String,byte[]> payload=new HashMap<>();
     byte[] download(FileSpec f){return payload.get(f.id());}
     static byte[] jar(String id,String fields,byte[]... nested)throws IOException{
+        return versionedJar(id,"1.0.0",fields,nested);
+    }
+    static byte[] versionedJar(String id,String version,String fields,byte[]... nested)throws IOException{
         var bytes=new ByteArrayOutputStream();
         try(var z=new ZipOutputStream(bytes)){
             String extra=nested.length==0?"":",\"jars\":[{\"file\":\"lib.jar\"}]";
             z.putNextEntry(new ZipEntry("fabric.mod.json"));
-            z.write(("{\"schemaVersion\":1,\"id\":\""+id+"\",\"version\":\"1.0.0\""+fields+extra+"}").getBytes(UTF_8));
+            z.write(("{\"schemaVersion\":1,\"id\":\""+id+"\",\"version\":\""+version+"\""+fields+extra+"}").getBytes(UTF_8));
             if(nested.length>0){z.putNextEntry(new ZipEntry("lib.jar"));z.write(nested[0]);}
         }
         return bytes.toByteArray();
@@ -113,19 +116,19 @@ class Tests extends Installer{
             fixture(base,"nested-server",null,null,jar("outer",",\"depends\":{\"lib\":\"*\"}",server),false);
             fixture(base,"nested-corrupt",null,null,jar("outer","",new byte[]{1}),false);
             Path temp=Files.createDirectory(base.resolve("disabled")),mods=Files.createDirectory(temp.resolve("mods"));
-            Path disabled=Files.write(mods.resolve("baritone.jar.disabled"),jar("baritone",""));
+            Path disabled=Files.write(mods.resolve("some-lib.jar.disabled"),jar("some-lib",""));
             byte[] before=Files.readAllBytes(disabled);
             try(var t=new Tests(temp)){
-                t.offer("app",jar("app",",\"depends\":{\"baritone\":\"*\"}"));t.prepare();
+                t.offer("app",jar("app",",\"depends\":{\"some-lib\":\"*\"}"));t.prepare();
                 check(t.files.isEmpty(),"disabled provider");
             }
             try(var t=new Tests(temp)){
-                t.offer("baritone",before);t.prepare();t.install();
-                check(Arrays.equals(Files.readAllBytes(disabled),before)&&Files.exists(mods.resolve("baritone.jar")),"separate active");
+                t.offer("some-lib",before);t.prepare();t.install();
+                check(Arrays.equals(Files.readAllBytes(disabled),before)&&Files.exists(mods.resolve("some-lib.jar")),"separate active");
                 blocked(t::install,"target drift");
             }
             try(var t=new Tests(temp)){
-                t.offer("baritone",jar("other",""));
+                t.offer("some-lib",jar("other",""));
                 t.offer("bad",old);t.payload.put("bad",bad);
                 t.offer("wrong",ok,new Need("bad",""));
                 t.offer("missing",old,new Need("none",""));
@@ -133,9 +136,9 @@ class Tests extends Installer{
                 check(t.files.isEmpty()&&t.failed.size()==4,"collision hash dependencies "+t.failed);
             }
             try(var t=new Tests(temp)){
-                t.offer("baritone",before);t.offer("addon",jar("addon",""),new Need("baritone","r1"));
+                t.offer("some-lib",before);t.offer("addon",jar("addon",""),new Need("some-lib","r1"));
                 t.prepare();t.install();
-                check(t.reused.contains("baritone")&&Files.exists(mods.resolve("addon.jar")),"reuse verified active requirement");
+                check(t.reused.contains("some-lib")&&Files.exists(mods.resolve("addon.jar")),"reuse verified active requirement");
             }
             blocked(()->publish(disabled,bad),"atomic collision");
             check(Arrays.equals(before,Files.readAllBytes(disabled)),"collision unchanged");
@@ -171,9 +174,13 @@ class Tests extends Installer{
                     blocked(()->r.resolve("demo",""),"wrong loader or game");
                 }
             }
-            check(inventory().size()==79&&inventory().stream().filter(m->m.str("filename").endsWith(".disabled")).count()==5,"inventory");
+            check(inventory().size()==61&&inventory().stream().allMatch(m->CATEGORIES.contains(m.str("category"))&&!m.str("filename").endsWith(".disabled")),"inventory");
+            check(Json.parse("\uFEFF{\"id\":\"sample\"}").str("id").equals("sample"),"UTF-8 BOM");
+            check(OneClient.usesClusterMods("0.15.0")&&!OneClient.usesClusterMods("0.9.0"),"OneClient mods layout");
+            check(Target.isSupportedGame("26.4.1")&&!Target.isSupportedGame("1.8.9"),"supported releases");
             Target target=Target.open(Path.of("fixtures/gui-1.20"));
             check(target.game().equals("1.20")&&target.loader().equals("fabric")&&target.javaVersion().equals("17.0.10"),"Prism");
+            UpdateTests.run(base);
             System.out.println("PASS "+checks+" checks");
         }finally{
             try(var paths=Files.walk(base)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.delete(p);}

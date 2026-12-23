@@ -4,9 +4,9 @@ import java.nio.charset.StandardCharsets;
 
 record Json(Object value) {
     static Json parse(String s) {
-        var p=new Parser(s);
+        var p=new Parser(s.startsWith("\uFEFF")?s.substring(1):s);
         Json j=p.read(0);
-        if(p.pos<s.length() && !s.substring(p.pos).isBlank()) throw new IllegalArgumentException("Trailing JSON");
+        if(p.pos<p.s.length() && !p.s.substring(p.pos).isBlank()) throw new IllegalArgumentException("Trailing JSON");
         return j;
     }
     Json get(String k){return new Json(value instanceof Map<?,?> m?m.get(k):null);}

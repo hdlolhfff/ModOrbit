@@ -1,0 +1,15 @@
+/dist/
+/packages/
+/work/
+/outputs/
+__pycache__/
+*.jar
+*.exe
+*.zip
+*.nbt
+*.db
+*.db-*
+*.sqlite*
+*.log
+.env
+.env.*

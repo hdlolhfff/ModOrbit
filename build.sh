@@ -1,11 +1,18 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-mkdir -p work/classes dist
-javac -encoding UTF-8 --release 21 -d work/classes src/*.java
-cp inventory.json work/classes/
-jar --create --file dist/ModOrbit.jar --main-class ModOrbit -C work/classes .
-java -cp dist/ModOrbit.jar Tests
+mkdir -p work dist
+scratch=$(mktemp -d work/build.XXXXXXXX)
+trap 'rm -rf -- "$scratch"' EXIT
+jdkbin=""
+if [ -n "${JAVA_HOME:-}" ]; then jdkbin="$JAVA_HOME/bin/"; fi
+mkdir "$scratch/classes" "$scratch/input"
+"${jdkbin}javac" -encoding UTF-8 --release 25 -d "$scratch/classes" src/*.java
+cp inventory.json "$scratch/classes/"
+"${jdkbin}jar" --create --file "$scratch/input/ModOrbit.jar" --main-class ModOrbit -C "$scratch/classes" .
+"${jdkbin}java" --enable-native-access=ALL-UNNAMED -cp "$scratch/input/ModOrbit.jar" Tests
+cp "$scratch/input/ModOrbit.jar" dist/ModOrbit.jar
 if [ "${1:-}" = "package" ]; then
-  jpackage --type app-image --name ModOrbit --input dist --main-jar ModOrbit.jar --dest packages --add-modules java.desktop,jdk.crypto.ec
+  "${jdkbin}jpackage" --type app-image --name ModOrbit --input "$scratch/input" --main-jar ModOrbit.jar \
+    --dest "${2:-packages}" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED"
 fi

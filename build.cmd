@@ -1,10 +1,22 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if not exist work\classes mkdir work\classes
+if defined JAVA_HOME set "jdkbin=%JAVA_HOME%\bin\"
+set "scratch=work\build-%RANDOM%-%RANDOM%"
+mkdir "%scratch%\classes" "%scratch%\input" || exit /b 1
 if not exist dist mkdir dist
-javac -encoding UTF-8 --release 21 -d work\classes src\*.java || exit /b 1
-copy /y inventory.json work\classes\ >nul || exit /b 1
-jar --create --file dist\ModOrbit.jar --main-class ModOrbit -C work\classes . || exit /b 1
-java -cp dist\ModOrbit.jar Tests || exit /b 1
-if "%1"=="package" jpackage --type app-image --name ModOrbit --input dist --main-jar ModOrbit.jar --dest packages --add-modules java.desktop,jdk.crypto.ec
+"%jdkbin%javac.exe" -encoding UTF-8 --release 25 -d "%scratch%\classes" src\*.java || goto failed
+copy /y inventory.json "%scratch%\classes\" >nul || goto failed
+"%jdkbin%jar.exe" --create --file "%scratch%\input\ModOrbit.jar" --main-class ModOrbit -C "%scratch%\classes" . || goto failed
+"%jdkbin%java.exe" --enable-native-access=ALL-UNNAMED -cp "%scratch%\input\ModOrbit.jar" Tests || goto failed
+copy /y "%scratch%\input\ModOrbit.jar" dist\ModOrbit.jar >nul || goto failed
+if /i not "%~1"=="package" goto complete
+set "packageDest=%~2"
+if not defined packageDest set "packageDest=packages"
+"%jdkbin%jpackage.exe" --type app-image --name ModOrbit --input "%scratch%\input" --main-jar ModOrbit.jar --dest "%packageDest%" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" || goto failed
+:complete
+powershell -NoProfile -Command "$p=(Resolve-Path -LiteralPath '%scratch%').Path; if ([IO.Path]::GetDirectoryName($p) -eq (Resolve-Path -LiteralPath work).Path) { Remove-Item -LiteralPath $p -Recurse -Force }"
+exit /b 0
+:failed
+echo Build failed. Intermediate files are in %scratch%.
+exit /b 1

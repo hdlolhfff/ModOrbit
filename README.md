@@ -1,65 +1,83 @@
 # ModOrbit
 
-A local Java 21 desktop installer for Minecraft Java Edition **Fabric clients**. It installs into an existing game folder. It does not install Minecraft, Java, a loader, an instance or a modpack. No sign-in required.
+ModOrbit previews and installs client mods into existing Minecraft Java Edition Fabric instances.
 
-## Run
+## Run the portable Windows app
 
-Use Java 21 or newer with desktop support. Run from the project root, or use an absolute path to the JAR from any directory.
+Extract the x64 ZIP and run `ModOrbit\ModOrbit.exe`. Keep its folder together. The app includes its own Java runtime. Windows 10 or 11 supplies SQLite for reading OneClient metadata.
 
-```sh
-java -jar dist/ModOrbit.jar
-```
+1. Close Minecraft. Use **Refresh** to detect OneClient and Prism instances. Use **Browse** to select a OneClient data folder, its `clusters` folder, or an individual registered cluster. You can also browse to a Prism instance or standalone Fabric game folder.
+2. Select an instance and check **Game**, **Loader**, **Build**, **Game Java** and **Mods**. For a standalone Fabric folder, enter the exact game release, Fabric Loader build and game Java version from the launcher.
+3. Select **FPS**, **PvP**, **QoL** or **All**, then use **Preview & verify**. Review the destination, ready files and skips. ModOrbit stages candidate JARs in temporary storage. Only a confirmed **Install** writes JARs.
+4. If the cluster, settings or files changed, refresh and preview again. Existing files are preserved. An identical verified active JAR can satisfy a dependency. Disabled JARs remain inactive.
 
-1. Close the game. Select a target. The dropdown scans default Prism instances on macOS, Windows, Linux and Linux Flatpak. Multiple results leave the selection blank. Browse handles custom roots. The source instance named hacks is read-only.
-2. Automatic detection requires a Prism instance folder with mmc-pack.json, instance.cfg and exactly one minecraft or .minecraft directory. The component list supplies the exact game and Fabric Loader build. Check the game Java version against the launcher setting, since the cached JavaVersion can be stale. For a standalone folder without Prism metadata, Browse selects the **game root**, and you must manually supply game, Fabric build and Java version. Verify it actually launches with Fabric. There is no automatic vanilla profile detection. Forge and NeoForge are blocked, as are unknown Prism loaders.
-3. Combine FPS, PvP, QoL and Hacks freely. All requests all 79 source rows including the five disabled entries as active candidates. Review source status in Inventory. Baritone standalone is included with Hacks or All. Required dependencies can cross groups.
-4. Preview & verify retrieves upstream metadata and downloads candidate JARs into temporary staging. It can take several minutes. Review the target path, exact filenames, skips and reasons. Install rechecks your selection and the target directory, then asks for confirmation. Reports are selectable text. The Inventory button replaces the visible report, so copy any results you need first.
-5. Existing files stay in place. An identical active JAR with the expected name and hash can meet a requirement. Other active name or mod-ID collisions are skipped. Disabled files never supply runtime dependencies. An active copy may be added alongside a disabled file. Do not later enable both copies.
+## OneClient
 
-For an isolated GUI check, Browse to **fixtures/gui-1.20**. It has synthetic Prism metadata for 1.20, Fabric 0.16.14 and game Java 17.0.10 plus a sentinel text file. It has no game installation. Preview should leave mods unchanged. If testing Install, first make a disposable copy of the fixture. Never upload generated JARs from it.
+On Windows, ModOrbit looks for `%APPDATA%\Polyfrost\OneClient` and honors the configured data directory. It reads OneClient’s SQLite database in immutable mode and validates the cached Fabric launch profile. The database provides the registered folder, exact game version, loader and pinned build. Cluster display names and exported `.instance.json` files may differ from active settings.
 
-## Saved hotbars
+Fabric Loader 0.15 or newer lets OneClient use `clusters\<registered folder>\mods`, including clusters with shared game directories. The Mods field shows that destination before preview. ModOrbit blocks overridden or redirected mods locations and older managed layouts. If the database has pending journal data, close OneClient before refreshing. [OneClient launch logic](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/launch.rs) · [Fabric mods folder rules](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/fabric.rs)
 
-Import hotbar is separate and requires confirmation. The default source is the local Prism hacks instance. Browse for an NBT file if it is missing. This build accepts only the verified source schema, root DataVersion 4671, on 1.21.11. It checks uncompressed or gzip NBT. No version conversion. No world or player data is bundled.
+- Ornithe and other non-Fabric loaders are visible with an availability message.
+- A cluster with incomplete setup or no pinned build can be previewed when there is exactly one verifiable cached launch profile. Complete setup and confirm the build in OneClient before installing.
+- Game Java comes from the configured runtime when available. For automatic selection, ModOrbit uses the cached launch profile or OneClient’s bundle Java major.
 
-If the target has no hotbar.nbt, import creates it. An identical file is skipped. A different file remains active. ModOrbit creates a unique hotbar-backup-…nbt and hotbar-import-…nbt next to it. To activate the import, close the game, rename the active file to an unused archival name and rename the candidate to hotbar.nbt. Retain the backup for restoration.
+## Update installed mods
 
-## Coverage and limits
+Select an initialized OneClient Fabric cluster and click **Check for updates**. ModOrbit scans its active JARs, including mods outside the catalog. It identifies releases by their exact SHA-512 hash on Modrinth and checks the game version, loader, mod ID, and dependency requirements in both directions. Newer candidates must be stable releases with a strictly higher comparable Fabric manifest version. The report shows the original filename, old and new versions, verified upstream file and any reason for skipping. [Modrinth hash lookup](https://docs.modrinth.com/api/operations/versionsfromhashes/)
 
-inventory.json contains the complete source mapping, with URL, original filename, version, category and authors. Source counts are 12 FPS, 8 PvP, 41 QoL and 18 Hacks. Utility libraries default to QoL. These are editorial choices, editable before rebuilding. All means attempted coverage, not a guarantee of 79 downloads.
+Use **Apply updates** after reviewing the report. Close Minecraft and OneClient first. ModOrbit rechecks the cluster, backs up the originals under `<cluster>\modorbit-backup-<id>\originals`, and replaces each approved JAR atomically under the same filename. Keeping the filename lets OneClient recognize the replacement when it resyncs. A failed batch rolls back completed replacements. The backup remains available after success or failure. [OneClient replacement handling](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/shared_dir.rs#L1373-L1440)
 
-- 73 Modrinth links. The resolver canonicalizes slugs and IDs, filters by exact game and loader, honors required version IDs and declared incompatibilities, and requires a primary or sole JAR with SHA-512. Low On Fire is a resource ZIP and is skipped as a mod.
-- Disabled Baritone standalone uses official cabaletta/baritone release wording, loader-specific standalone assets and GitHub SHA-256 or legacy checksums.txt SHA-1. Exact base versions never inherit patch releases. SHA-1 is weaker than SHA-256. Checksums are retrieved over HTTPS and are not signature verification.
-- Disabled Meteor Client uses exact game-labelled Meteor Maven snapshots with SHA-256. Disabled Meteor+ uses MeteorClientPlus/MeteorPlus game-labelled GitHub releases with digests and requires Meteor. Older snapshots under unrelated numbering are not guessed.
-- The active Baritone Meteor fork and disabled Baritone Controller lack a configured verified CurseForge feed. Disabled Meteor Rejects has no source URL. These three remain unresolved. No local binaries are redistributed or used as download substitutes.
-- The GUI checks Mojang release metadata from 1.16 forward. The first exact upstream candidate is checked against Fabric manifests, including nested client JARs, aliases, version predicates, runtime versions, breaks and conflicts. Server libraries cannot satisfy client dependencies. Fabric caret follows the same-major rule even for 0.x. See [Fabric Loader operators](https://github.com/FabricMC/fabric-loader/blob/master/src/main/java/net/fabricmc/loader/api/metadata/version/VersionComparisonOperator.java).
-- The resolver bypasses candidates with unavailable required pins. For an unpinned Modrinth root with an unsatisfied outer version requirement and one known provider version, it tries up to 12 alternative exact releases. It does not perform full dependency backtracking. Unverified ranges, conflicting pins, missing providers, metadata failures and unsupported formats can cause conservative skips. All detected provider versions must satisfy a requirement. It does not emulate Fabric's entire solver, overrides, runtime mixin interactions or arbitrary embedded code. Metadata and hashes do not guarantee safe behavior or a successful launch. Review upstream projects before running them.
-- Requires network access to Mojang, Modrinth, GitHub and Meteor for the relevant lookups. Rate limits and network errors are reported. No credentials. A JAR is limited to 128 MiB. Publication uses a temporary file in the destination and a create-only hard link. Filesystems without hard links will fail safely. No overwrite, deletion of existing mods, or rollback of successful independent writes. Keep the target idle and re-preview after any error.
-- The macOS app image is an unsigned local build. Windows and Linux are source/JAR targets without native testing. No Minecraft game launch was performed.
+- Disabled files, ambiguous or unknown releases, excluded projects, and OneClient-owned bundle or linked modpack entries stay in place. Use OneClient to update entries it manages as part of a pack or bundle. Independently identifiable mods in the same cluster can still update.
+- Existing mods must satisfy the planned dependencies. The updater does not add dependencies, select prereleases, or search every combination of candidate versions. An uninspectable active JAR blocks the update because it may conflict.
+- To recover manually after an interruption or a reported rollback failure, keep Minecraft and OneClient closed. `recovery.txt` lists the original hash, replacement hash and filename. Restore the matching file from `originals` to the same filename in `mods`. Restore only files still matching the recorded replacement hash so that newer changes are preserved. If an interrupted process left `.modorbit-update.lock`, remove it only after verifying no ModOrbit update is running and restoring any interrupted replacements.
+
+### OneClient-managed bundles and packs
+
+Use **Review OneClient-managed mods** to see the selected cluster ID, registered bundle and pack owners, override-lock claims, and known added-pack requirements. It reads the local ownership records and describes the OneClient route. Versions and available updates must be checked in OneClient. This review runs without starting the launcher or writing cluster files.
+
+- For a published linked modpack, use the cluster’s **Settings → Modpack update** in OneClient. The separate OneClient CLI also offers `oneclient cluster <ID> modpack check` and `oneclient cluster <ID> modpack update`. The check reports an available pack release. Installing that release can change the pinned loader build, pack links, overrides, and files. Content errors can be reported after other files have changed. [OneClient linked-pack update](https://github.com/Polyfrost/OneLauncher/blob/de2305e/packages/oneclient_core/src/clusters/modpack.rs#L394-L476)
+- For launcher-managed bundles, OneClient applies pending changes at launch. Its separate CLI provides `oneclient cluster <ID> bundle outdated` to list waiting changes and `oneclient cluster <ID> bundle update` to apply them. Apply can add, replace, or remove files and reports partial failures. It does not accept the preview as a fixed transaction. [OneClient bundle commands](https://github.com/Polyfrost/OneLauncher/blob/de2305e/packages/oneclient_cli/src/run/bundle.rs#L315-L365)
+- Added packs have their own ownership and are listed separately in OneClient. Their recorded requirements may also protect JARs that another pack or the user originally installed. [OneClient added-pack ownership](https://github.com/Polyfrost/OneLauncher/blob/de2305e/packages/oneclient_content/src/modpacks/remove.rs#L141-L194)
+
+ModOrbit keeps imported, linked, and bundled ownership with OneClient. The native commands do not expose a transaction or per-cluster rollback restoring both files and database ownership. A ModOrbit JAR backup cannot reverse those changes, and a OneClient export is an importable copy rather than a transactional restore. The Windows GUI installation does not include the separately distributed CLI. ModOrbit’s existing preview, backups, and rollback apply to independently verifiable JAR replacements.
+
+## Catalog and validation
+
+Inventory contains 61 entries across FPS, PvP and QoL. All requests those entries. Required dependencies can cross groups. Low On Fire is a resource pack and is skipped by the mod installer.
+
+Preview checks Mojang release metadata and exact Modrinth game and loader tags. It verifies candidate JARs with SHA-512 and checks Fabric manifests, including nested client JARs, dependency versions, conflicts, and active files in the destination. It conservatively skips unresolved candidates. Minecraft startup remains the final compatibility check.
+
+Mojang and Modrinth lookups require network access. Downloads are limited to 128 MiB per JAR. Installation uses create-only hard links, so the destination filesystem must support them.
+
+### Saved hotbars
+
+**Import hotbar** accepts an NBT file you choose. It checks DataVersion 4671 and requires Minecraft 1.21.11. OneClient targets need a dedicated game folder. If a different hotbar is already present, it stays active and ModOrbit saves a backup and a separate candidate.
 
 ## Build and test
 
-Use an existing full JDK 21 with javac, jar and jpackage. No third-party libraries. Start from a clean copy. The scripts compile, embed inventory.json and run the offline tests. To rebuild a native app image use a fresh output location or move your previous package aside.
+Use a full JDK 25 with `javac`, `jar` and `jpackage`. Set `JAVA_HOME` to an existing JDK outside your PATH. The build uses only standard JDK tools.
 
-| Host | JAR and fixtures | Native app image |
-|---|---|---|
-| macOS or Linux | sh build.sh | sh build.sh package |
-| Windows cmd | build.cmd | build.cmd package |
+| Host | Build the JAR and run offline tests | Also build a portable app image |
+| --- | --- | --- |
+| Windows cmd | `build.cmd` | `build.cmd package` |
+| macOS or Linux | `sh build.sh` | `sh build.sh package` |
 
-Output is dist/ModOrbit.jar and optionally packages/ModOrbit.app on macOS or packages/ModOrbit on Linux and Windows. Build on each target OS/architecture. Run the .app, bin/ModOrbit on Linux or ModOrbit.exe on Windows. Signing, notarization and platform installers are outside this build.
-
-Run the following from the project directory. Tests uses synthetic JARs offline. SlugTest, Live, Integration, Legacy and GuiTest contact live upstream services. Integration downloads, verifies, installs and rehashes in disposable directories with declared Fabric 0.20.1 and game Java 25.0.1. The FPS case instead uses 1.20 with Fabric 0.16.14 and Java 17.0.10. Legacy does the same for specific Baritone patches. GuiTest exercises All preview on a temporary copy of the synthetic 1.20 instance. The test harness never launches Minecraft.
+The JAR is written to `dist/ModOrbit.jar`. The app image goes under `packages`. An optional second argument after `package` specifies a different app-image destination. Use a fresh destination for a rebuild and build on the target OS and architecture. On Windows, zip the complete resulting `ModOrbit` directory.
 
 ```sh
+java --enable-native-access=ALL-UNNAMED -jar dist/ModOrbit.jar
+java --enable-native-access=ALL-UNNAMED -jar dist/ModOrbit.jar --smoke
 java -cp dist/ModOrbit.jar Tests
 java -cp dist/ModOrbit.jar SlugTest
-java -cp dist/ModOrbit.jar Live 1.16 1.18 1.20 26.2
-java -cp dist/ModOrbit.jar Integration FPS 1.16 1.18 1.20 26.2 1.21.11 26.4.1
-java -cp dist/ModOrbit.jar Legacy
-java -cp dist/ModOrbit.jar GuiTest
-java -jar dist/ModOrbit.jar --smoke
 ```
 
-## Review payload
+`Tests` uses synthetic data and disposable files, including the update planner, backup and rollback. `SlugTest` and `Live` check upstream metadata. `GuiTest` and `Integration` download candidate mods to temporary directories. `GuiTest` previews a disposable Prism instance, and `Integration` tests installation and rehashing in disposable directories.
 
-Only the files in PAYLOAD.txt belong in the review folder. The JAR contains classes and inventory metadata. Exclude generated work, native packages, screenshots, logs, game data, hotbars and any downloaded mods. Use a fresh synthetic fixture for distribution.
+For an isolated manual test, browse to `fixtures/gui-1.20`. It contains synthetic Prism metadata and a sentinel file. Use a disposable copy of the fixture for install tests.
+
+For the end-to-end Windows update fixture, use an existing Python 3 to create a disposable OneClient registry and then run the test against that exact directory. The feed is synthetic.
+
+```bat
+python fixtures\oneclient-update\setup.py work\oneclient-update-e2e
+java --enable-native-access=ALL-UNNAMED -cp dist\ModOrbit.jar UpdateTests "work\oneclient-update-e2e\clusters\Disposable Fabric"
+```

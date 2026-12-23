@@ -25,7 +25,7 @@ class Theme {
                             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
                             int w=b.getWidth(),h=b.getHeight();
                             boolean selected=toggle&&b.isSelected();
-                            boolean action=b.isEnabled()&&(b==app.install||b==app.preview);
+                            boolean action=b.isEnabled()&&(b==app.install||b==app.preview||b==app.applyUpdates);
                             g.setColor(selected||action?accent:b.getModel().isRollover()?edge:new Color(39,45,49));
                             g.fillRoundRect(1,1,w-2,h-2,12,12);
                             g.setColor(b.hasFocus()?text:selected||action?accent:edge);
@@ -53,7 +53,7 @@ class Theme {
                             super.getListCellRendererComponent(list,v,index,selected,focus);
                             setBorder(new EmptyBorder(4,7,4,7));setOpaque(true);
                             setBackground(selected?accent:ink);setForeground(selected?ink:text);
-                            if(v==null){setText("Select a Prism instance or browse…");setForeground(muted);}
+                            if(v==null){setText("Select a OneClient cluster or browse…");setForeground(muted);}
                             return this;
                         }
                     });

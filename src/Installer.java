@@ -9,6 +9,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 class Installer extends Resolver implements AutoCloseable {
+    private static final long NESTED_LIMIT = 256L * 1024 * 1024;
     record Mod(Set<String> ids,Json meta,List<Json> closure){}
     final Path root,mods,stage;
     final Consumer<String> log;
@@ -26,7 +27,7 @@ class Installer extends Resolver implements AutoCloseable {
     Map<String,String> scan(boolean inspect)throws IOException{
         Map<String,String> state=new TreeMap<>();
         if(!Files.exists(mods,NOFOLLOW_LINKS))return state;
-        if(!Files.isDirectory(mods,NOFOLLOW_LINKS))throw skip("Refusing linked or invalid mods directory");
+        Target.validateMods(mods);
         try(var paths=Files.list(mods)){
             for(Path p:paths.toList()){
                 String n=p.getFileName().toString();
@@ -45,7 +46,7 @@ class Installer extends Resolver implements AutoCloseable {
         return state;
     }
     static String digest(byte[] data,int length)throws Exception{
-        String algorithm=switch(length){case 128->"SHA-512";case 64->"SHA-256";case 40->"SHA-1";default->throw skip("Unsupported digest");};
+        String algorithm=switch(length){case 128->"SHA-512";default->throw skip("Unsupported digest");};
         return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(data));
     }
     byte[] download(FileSpec f)throws IOException{return fetch(f.url(),LIMIT);}
@@ -56,11 +57,10 @@ class Installer extends Resolver implements AutoCloseable {
             return bytes;
         }
     }
-    Mod inspect(Path path)throws IOException{
+    static Mod inspect(Path path)throws IOException{
         List<Json> closure=new ArrayList<>();
-        Json meta=manifest(path,closure,0,new long[]{LIMIT});
+        Json meta=manifest(path,closure,0,new long[]{NESTED_LIMIT});
         Set<String> ids=identities(meta);
-        if(ids.contains("baritone-meteor"))ids.add("baritone");
         return new Mod(ids,meta,closure);
     }
     static Set<String> identities(Json meta){
@@ -89,7 +89,16 @@ class Installer extends Resolver implements AutoCloseable {
                 if(item==null||item.getSize()<0||(budget[0]-=item.getSize())<0)throw skip("Invalid nested JAR "+child);
                 Path temp=Files.createTempFile("orbit-lib-",".tmp");
                 try{
-                    Files.write(temp,entry(z,item,(int)item.getSize()));
+                    try(var in=z.getInputStream(item);var out=Files.newOutputStream(temp)){
+                        byte[] buffer=new byte[65536];
+                        long remaining=item.getSize();
+                        for(int size;(size=in.read(buffer))!=-1;){
+                            remaining-=size;
+                            if(remaining<0)throw skip("Oversized nested JAR "+item.getName());
+                            out.write(buffer,0,size);
+                        }
+                        if(remaining!=0)throw skip("Truncated nested JAR "+item.getName());
+                    }
                     manifest(temp,closure,depth+1,budget);
                 }finally{Files.deleteIfExists(temp);}
             }
@@ -237,6 +246,7 @@ class Installer extends Resolver implements AutoCloseable {
         }
         active.remove(f.id());
         if(!Files.isDirectory(mods,NOFOLLOW_LINKS)||!root.toRealPath().equals(root))throw skip("Target changed");
+        Target.validateMods(mods);
         byte[] bytes=Files.readAllBytes(stage.resolve(f.name()));
         if(!digest(bytes,f.hash().length()).equals(f.hash()))throw skip("Staging changed");
         publish(mods.resolve(f.name()),bytes);

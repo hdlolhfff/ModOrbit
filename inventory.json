@@ -41,38 +41,6 @@
   },
   {
     "authors": [
-      "leijurv",
-      "Brady"
-    ],
-    "filename": "baritone-standalone-fabric-1.15.0-4-g67ba6869.jar.disabled",
-    "name": "Baritone",
-    "url": "https://github.com/cabaletta/baritone",
-    "version": "1.15.0-4-g67ba6869",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
-      "leijurv",
-      "Brady"
-    ],
-    "filename": "baritone-meteor-1.21.11.jar",
-    "name": "Baritone",
-    "url": "https://www.curseforge.com/projects/1499181",
-    "version": "1.21.11-SNAPSHOT",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
-      "cqb13"
-    ],
-    "filename": "baritone-controller-0.1.8.jar.disabled",
-    "name": "Baritone Controller",
-    "url": "https://www.curseforge.com/projects/1717862",
-    "version": "0.1.8",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
       "cominixo",
       "TreyRuffy"
     ],
@@ -91,49 +59,6 @@
     "url": "https://modrinth.com/mod/IwCkru1D",
     "version": "0.14.3+1.21.9-1.21.10",
     "category": "QoL"
-  },
-  {
-    "authors": [
-      "1024_byteeeee ..."
-    ],
-    "filename": "carpet-ams-addition-v26.4-mc1.21.11.jar",
-    "name": "Carpet AMS Addition",
-    "url": "https://modrinth.com/mod/q4fx1eTg",
-    "version": "26.4",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
-      "gnembon, ..."
-    ],
-    "filename": "fabric-carpet-1.21.11-1.4.194+v251223.jar",
-    "name": "Carpet Mod",
-    "url": "https://modrinth.com/mod/TQTTVgYE",
-    "version": "1.4.194+v251223",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
-      "fcsailboat",
-      "1024_byteeeee",
-      "wendavid552",
-      "liuyuexiaoyu1"
-    ],
-    "filename": "carpet-org-addition-mc1.21.11-v1.41.8-2612072112.jar",
-    "name": "Carpet Org Addition",
-    "url": "https://modrinth.com/mod/L0bOPIqR",
-    "version": "1.41.8",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
-      "Fallen_Breath ..."
-    ],
-    "filename": "carpet-tis-addition-v1.85.2-mc1.21.11.jar",
-    "name": "Carpet TIS Addition",
-    "url": "https://modrinth.com/mod/jE0SjGuf",
-    "version": "1.85.2",
-    "category": "Hacks"
   },
   {
     "authors": [
@@ -218,19 +143,6 @@
   },
   {
     "authors": [
-      "Cookie_n00b",
-      "RazrCraft",
-      "TheMegax",
-      "simonlourson"
-    ],
-    "filename": "fabric-elytra-autopilot-1.21.9-3.3.1.jar",
-    "name": "Elytra AutoPilot",
-    "url": "https://modrinth.com/mod/BS28IdgO",
-    "version": "3.3.1",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
       "tr7zw"
     ],
     "filename": "entityculling-fabric-1.12.3-mc1.21.11.jar",
@@ -281,17 +193,6 @@
   },
   {
     "authors": [
-      "Octol1ttle",
-      "makuraslvt"
-    ],
-    "filename": "flightassistant-fabric-3.1.0-alpha.2+mc1.21.11.jar",
-    "name": "FlightAssistant",
-    "url": "https://modrinth.com/mod/CWqLEOPt",
-    "version": "3.1.0-alpha.2",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
       "Fuzs"
     ],
     "filename": "ForgeConfigAPIPort-v21.11.1-mc1.21.11-Fabric.jar",
@@ -299,16 +200,6 @@
     "url": "https://modrinth.com/mod/ohNO6lps",
     "version": "21.11.1",
     "category": "QoL"
-  },
-  {
-    "authors": [
-      "Rick South"
-    ],
-    "filename": "fullbrightnesstoggle-1.21.11-4.5.jar",
-    "name": "Full Brightness Toggle",
-    "url": "https://modrinth.com/mod/aEK1KhsC",
-    "version": "4.5",
-    "category": "Hacks"
   },
   {
     "authors": [
@@ -377,39 +268,6 @@
     "url": "https://modrinth.com/mod/GcWjdA9I",
     "version": "0.27.21",
     "category": "QoL"
-  },
-  {
-    "authors": [
-      "MineGame159",
-      "squidoodly",
-      "seasnail"
-    ],
-    "filename": "meteor-client-1.21.11-86.jar.disabled",
-    "name": "Meteor Client",
-    "url": "https://www.curseforge.com/projects/1724293",
-    "version": "1.21.11-86",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
-      "Cloudburst",
-      "StormyBytes"
-    ],
-    "filename": "meteor-rejects-addon-0.3.jar.disabled",
-    "name": "Meteor Rejects",
-    "version": "0.3",
-    "category": "Hacks",
-    "url": ""
-  },
-  {
-    "authors": [
-      "Neki_play"
-    ],
-    "filename": "meteor-plus-1.21.11_1.0.9.5.jar.disabled",
-    "name": "Meteor+",
-    "url": "https://github.com/MeteorClientPlus/MeteorPlus",
-    "version": "1.21.11_1.0.9.5",
-    "category": "Hacks"
   },
   {
     "authors": [
@@ -486,16 +344,6 @@
   },
   {
     "authors": [
-      "MC_Clip"
-    ],
-    "filename": "orbitalstrike+1.21.11-1.0.19.jar",
-    "name": "OrbitalStrike+",
-    "url": "https://modrinth.com/mod/C5ECgibq",
-    "version": "1.0.19",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
       "Fuzs"
     ],
     "filename": "OverflowingBars-v21.11.0-mc1.21.11-Fabric.jar",
@@ -564,16 +412,6 @@
     "url": "https://modrinth.com/mod/ZP7xHXtw",
     "version": "5.1.15+mc.1.21.11",
     "category": "FPS"
-  },
-  {
-    "authors": [
-      "OneSaw"
-    ],
-    "filename": "removewardeneffect-0.0.2-1.21.9FB.jar",
-    "name": "Remove Warden Darkness",
-    "url": "https://modrinth.com/mod/TsB0rgEK",
-    "version": "0.0.2-1.21.9",
-    "category": "Hacks"
   },
   {
     "authors": [
@@ -678,16 +516,6 @@
   },
   {
     "authors": [
-      "ljfa"
-    ],
-    "filename": "tntutils-fabric-1.21.11-2.0.5.jar",
-    "name": "TNTUtils",
-    "url": "https://modrinth.com/mod/rynRpwv0",
-    "version": "1.21.11-2.0.5",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
       "Rick South"
     ],
     "filename": "treeharvester-1.21.11-9.3.jar",
@@ -695,27 +523,6 @@
     "url": "https://modrinth.com/mod/abooMhox",
     "version": "9.3",
     "category": "QoL"
-  },
-  {
-    "authors": [
-      "Miraculixx, Max Bossing"
-    ],
-    "filename": "veinminer-fabric-2.14.1+1.21.11.jar",
-    "name": "Veinminer",
-    "url": "https://modrinth.com/mod/OhduvhIc",
-    "version": "2.14.1",
-    "category": "Hacks"
-  },
-  {
-    "authors": [
-      "Florian Reuth (EnZaXD)",
-      "RK_01"
-    ],
-    "filename": "ViaFabricPlus-4.4.15.jar",
-    "name": "ViaFabricPlus",
-    "url": "https://modrinth.com/mod/rIC2XJV4",
-    "version": "4.4.15",
-    "category": "Hacks"
   },
   {
     "authors": [
