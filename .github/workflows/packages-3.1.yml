@@ -1,0 +1,98 @@
+name: Package ModOrbit 3.1
+on:
+  push:
+    branches: [build/packages-3.1]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'hdlolhfff/ModOrbit' && github.event.repository.private
+    strategy:
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 76c8ad368f5384118bc9dfb2062002c33f953aad
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Recover approved private settings
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release download 2.2 -p ModOrbit-2.2-Windows-x64.zip -D work
+          python3 - <<'PY'
+          import hashlib, pathlib, zipfile, io
+          src = pathlib.Path('work/ModOrbit-2.2-Windows-x64.zip')
+          if hashlib.sha256(src.read_bytes()).hexdigest() != 'f39ef326d1aa125e9d4062f3d8bd6dba982793374e580c237be13f3a98b2c81f':
+              raise ValueError('Unexpected defaults archive')
+          with zipfile.ZipFile(src) as z, zipfile.ZipFile(io.BytesIO(z.read('ModOrbit/app/ModOrbit.jar'))) as jar, zipfile.ZipFile('work/pair.zip','x') as pair:
+              for name in ['hotbar.nbt','options.txt']:
+                  pair.writestr(name,jar.read('game-defaults/'+name))
+          PY
+          python3 ci/prepare-defaults.py work/defaults --reviewed-zip work/pair.zip
+      - name: Compile and package native app
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p work/classes/game-defaults work/input assets
+          javac -encoding UTF-8 --release 25 -d work/classes src/*.java
+          cp inventory.json work/classes/
+          cp work/defaults/{hotbar.nbt,options.txt} work/classes/game-defaults/
+          jar --create --file work/input/ModOrbit.jar --main-class ModOrbit -C work/classes .
+          jpackage --type app-image --name ModOrbit --app-version 3.1 --input work/input --main-jar ModOrbit.jar --dest packages --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED"
+      - if: runner.os == 'macOS'
+        run: |
+          [ "$(uname -m)" = arm64 ]
+          ditto -c -k --keepParent packages/ModOrbit.app assets/ModOrbit-3.1-macOS-arm64.zip
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = 'assets/ModOrbit-3.1-Windows-x64.zip'
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'packages/ModOrbit').Path, (Join-Path $PWD $zip), [IO.Compression.CompressionLevel]::Optimal, $true)
+          $hash = (Get-FileHash $zip).Hash
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & cmd.exe /d /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" && python standalone/build.py --msvc --package-only --zip $zip --sha256 $hash --output assets/ModOrbit-3.1-Standalone-Windows-x64.exe"
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: packages-${{ matrix.os }}
+          path: assets/*
+          retention-days: 1
+          compression-level: 0
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          merge-multiple: true
+      - name: Publish 3.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: hdlolhfff/ModOrbit
+        run: |
+          set -eu
+          sha256sum ModOrbit-3.1-macOS-arm64.zip ModOrbit-3.1-Windows-x64.zip ModOrbit-3.1-Standalone-Windows-x64.exe > SHA256SUMS.txt
+          cat > notes.md <<'EOF'
+          **OneClient can stay open on Windows and macOS.** ModOrbit now reads committed SQLite changes while the launcher is running. If OneClient is busy saving, wait a moment and click Refresh.
+
+          Close Minecraft before installing or updating. Leave the selected instance idle until ModOrbit finishes. Your bundled hotbar and options from 3.0 are included.
+
+          - **Mac (Apple silicon)** — Unzip and open ModOrbit.app. Ad hoc signed, without Apple notarization.
+          - **Windows x64** — Run the standalone EXE, or extract the portable ZIP and run ModOrbit.exe inside its folder. Windows builds are unsigned.
+
+          Java is included. This build was packaged without running the test suites.
+          EOF
+          gh release create 3.1 --target 76c8ad368f5384118bc9dfb2062002c33f953aad --title 'ModOrbit 3.1' --notes-file notes.md --latest ModOrbit-* SHA256SUMS.txt
+          gh release view 3.1 --json assets --jq '.assets[].name'
