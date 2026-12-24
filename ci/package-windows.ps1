@@ -8,7 +8,7 @@ switch ("$env:GITHUB_EVENT_NAME/$env:GITHUB_REF") {
     'push/refs/heads/release/2.2' {
         if ($env:MODORBIT_PERSONAL_INPUT -cne 'false') { throw 'The review branch requires disposable fixtures.' }
     }
-    'push/refs/heads/release/2.2-personal' {
+    'push/refs/heads/build/windows-3.0' {
         if ($env:MODORBIT_PERSONAL_INPUT -cne 'true') { throw 'The personal branch requires the exact reviewed Desktop defaults.' }
     }
     { $_ -like 'workflow_dispatch/*' } {

@@ -1,0 +1,53 @@
+name: Build ModOrbit 3.0 Windows release
+on:
+  push:
+    branches: [build/windows-3.0]
+permissions:
+  contents: write
+jobs:
+  windows:
+    if: github.repository == 'hdlolhfff/ModOrbit' && github.event.repository.private
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and recover the two approved settings from release 2.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 2.2 -p ModOrbit-2.2-Windows-x64.zip -D work
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          if ((Get-FileHash work/ModOrbit-2.2-Windows-x64.zip).Hash -ne 'f39ef326d1aa125e9d4062f3d8bd6dba982793374e580c237be13f3a98b2c81f') { throw 'Unexpected archive' }
+          @'
+          import zipfile,io
+          with zipfile.ZipFile('work/ModOrbit-2.2-Windows-x64.zip') as z, zipfile.ZipFile(io.BytesIO(z.read('ModOrbit/app/ModOrbit.jar'))) as jar, zipfile.ZipFile('work/pair.zip','x') as pair:
+              for name in ['hotbar.nbt','options.txt']:
+                  pair.writestr(name,jar.read('game-defaults/'+name))
+          '@ | python -
+          if ($LASTEXITCODE) { throw 'Cannot read settings' }
+          python ci/prepare-defaults.py work/defaults --reviewed-zip work/pair.zip
+      - name: Build and test the portable app and standalone EXE
+        id: build
+        env:
+          MODORBIT_PERSONAL_INPUT: 'true'
+        shell: cmd
+        run: call ci\package-windows.cmd
+      - name: Verify release source and attach tested Windows packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSETS: ${{ steps.build.outputs.assets }}
+        run: |
+          $ref = 'repos/hdlolhfff/ModOrbit/git/refs/tags/3.0'
+          $source = 'cb7ed5bf899018231dba4171514403643c4d7d61'
+          $current = gh api $ref --jq .object.sha
+          if ($current -eq 'fd09d6a146213334adce6b95e0e24ab2d48416a4') {
+            gh api -X PATCH $ref -f sha=$source -F force=true
+            if ($LASTEXITCODE) { throw 'Tag correction failed' }
+          }
+          if ((gh api $ref --jq .object.sha) -ne $source) { throw 'Unexpected release tag' }
+          $files = Get-ChildItem $env:ASSETS -File | Select-Object -ExpandProperty FullName
+          gh release upload 3.0 @files
+          if ($LASTEXITCODE) { throw 'Upload failed' }
+          Get-Content "$env:ASSETS/SHA256SUMS.txt"
