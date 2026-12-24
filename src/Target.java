@@ -40,7 +40,7 @@ record Target(Path root, String name, String game, String loader, String build, 
     }
 
     public String toString(){
-        String source = oneClientData == null ? "" : "OneClient  /  ";
+        String source = oneClientData != null ? "OneClient  /  " : loader.isBlank() ? "Manual  /  " : "Prism  /  ";
         return source + name + "    ·    " + game + " " + loader + (issue.isBlank() ? "" : "  (unavailable)");
     }
 
@@ -94,9 +94,13 @@ record Target(Path root, String name, String game, String loader, String build, 
         Path chosen = selected.toAbsolutePath().normalize();
         Path dir = chosen.toRealPath();
         if (!chosen.equals(dir)) throw new IOException("Browse to the actual directory instead of a redirected folder.");
-        if (OneClient.isData(dir)) return OneClient.discover(dir);
+        Path config = OneClient.config();
+        if (config != null && Files.isDirectory(config) && Files.isSameFile(dir, config))
+            return OneClient.discover(OneClient.defaultData());
+        if (OneClient.isData(dir) || Files.isDirectory(dir.resolve("clusters")) &&
+                Files.isRegularFile(dir.resolve("settings.json"))) return OneClient.discover(dir);
         Path parent = dir.getParent();
-        if (parent != null && dir.endsWith(OneClient.CLUSTERS) && OneClient.isData(parent))
+        if (parent != null && dir.endsWith(OneClient.CLUSTERS))
             return OneClient.discover(parent);
         return List.of(open(dir));
     }
@@ -113,6 +117,10 @@ record Target(Path root, String name, String game, String loader, String build, 
                         .orElseThrow(() -> new IOException("This folder is not a registered OneClient cluster."));
                 throw new IOException("Select a registered OneClient cluster, its clusters folder or its data folder.");
             }
+            if (Files.exists(parent.resolve(OneClient.DATABASE), NOFOLLOW_LINKS) ||
+                (Files.isDirectory(parent.resolve(OneClient.CLUSTERS)) &&
+                 Files.exists(parent.resolve("settings.json"), NOFOLLOW_LINKS)))
+                throw new IOException("Cannot verify OneClient registration. Browse to its data directory.");
             if (Files.exists(parent.resolve(OneClient.INSTANCE), NOFOLLOW_LINKS) &&
                 parent.getParent() != null && parent.getParent().endsWith(OneClient.CLUSTERS) &&
                 !OneClient.isData(parent.getParent().getParent()))

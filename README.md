@@ -1,16 +1,16 @@
-# ModOrbit 3.1
+# ModOrbit 3.2
 
 ModOrbit previews and installs client mods into existing Minecraft Java Edition instances with Fabric, Forge, or NeoForge, starting at Minecraft 1.16 where the loader is available.
 
 ## Run on macOS
 
-On Apple silicon, extract `ModOrbit-3.1-macOS-arm64.zip` and open `ModOrbit.app`. The app includes its Java runtime and uses macOS SQLite. It is ad hoc signed and has no Apple notarization. macOS may require approval in System Settings → Privacy & Security. Verify the archive against the release checksum first.
+On Apple silicon, extract `ModOrbit-3.2-macOS-arm64.zip` and open `ModOrbit.app`. The app includes its Java runtime and uses macOS SQLite. It is ad hoc signed and has no Apple notarization. macOS may require approval in System Settings → Privacy & Security. Verify the archive against the release checksum first.
 
 OneClient can stay open during discovery, preview, installation and updates. Close Minecraft before changing files. ModOrbit checks `~/Library/Application Support/Polyfrost/OneClient` and follows the configured data directory. Prism instances are discovered under `~/Library/Application Support/PrismLauncher/instances`. Use Browse for custom locations.
 
-## Run the portable Windows app
+## Run on Windows x64
 
-Extract the x64 ZIP and run `ModOrbit\ModOrbit.exe`. Keep its folder together. The app includes its own Java runtime. Windows 10 or 11 supplies SQLite for reading OneClient metadata.
+Run `ModOrbit-3.2-Standalone-Windows-x64.exe`. The standalone launcher extracts the app to a temporary folder and removes it when the app closes. The app includes its own Java runtime. Windows 10 or 11 supplies SQLite for reading OneClient metadata.
 
 ## Select an instance and install mods
 
@@ -20,6 +20,13 @@ Extract the x64 ZIP and run `ModOrbit\ModOrbit.exe`. Keep its folder together. T
 4. If the cluster, settings or files changed, refresh and preview again. Existing files are preserved. An identical verified active JAR can satisfy a dependency. Disabled JARs remain inactive.
 
 ## OneClient
+
+Refresh reports separate OneClient and Prism counts. The dropdown shows verified clusters first, then incomplete and unsupported entries. If the database cannot be read, exported `.instance.json` files provide display labels only. Reopen OneClient to finish setup and refresh after it finishes saving. A displayed entry is not permission to install.
+
+On macOS the legacy settings directory is `~/Library/Application Support/org.Polyfrost.OneClient`. On Windows the standard roaming location takes priority here, with `%LOCALAPPDATA%\Polyfrost\OneClient\data` as a legacy fallback. An absolute `data_dir` moves the registry and clusters. For custom roots use Browse.
+
+OneClient's registry supplies the exact loader and game, independent of display names. Only a verified cached profile and initialized, pinned cluster can authorize installation. Dedicated and isolated clusters use the cluster root. Shared clusters use `.minecraft` or the named `shared/<group>` directory. A missing, linked or unsupported game directory blocks writes. A shared game folder can affect multiple clusters. A manually selected standalone Fabric game directory requires explicit confirmation.
+
 
 On Windows, ModOrbit looks for `%APPDATA%\Polyfrost\OneClient` and honors the configured data directory. It reads OneClient’s SQLite database using read-only SQLite snapshots and validates the cached Fabric launch profile. The database provides the registered folder, exact game version, loader and pinned build. Cluster display names and exported `.instance.json` files may differ from active settings.
 
@@ -93,7 +100,7 @@ java -cp dist/ModOrbit.jar SlugTest
 
 For an isolated manual test, browse to `fixtures/gui-1.20`. It contains synthetic Prism metadata and a sentinel file. Use a disposable copy of the fixture for install tests.
 
-On macOS, run `sh ci/test-macos.sh` with JDK 25 and Python 3 to exercise OneClient updates and all three loaders in an isolated home. The script uses generated game settings. For distribution, verify the private settings archive with `python3 ci/prepare-defaults.py work/defaults --reviewed-zip /path/to/defaults.zip`, then run `MODORBIT_DEFAULTS_DIR=work/defaults sh build.sh package`. Keep those files out of source control. Archive the native app with `ditto -c -k --keepParent packages/ModOrbit.app ModOrbit-3.1-macOS-arm64.zip` on Apple silicon.
+On macOS, run `sh ci/test-macos.sh` with JDK 25 and Python 3 to exercise OneClient updates and all three loaders in an isolated home. The script uses generated game settings. For distribution, verify the private settings archive with `python3 ci/prepare-defaults.py work/defaults --reviewed-zip /path/to/defaults.zip`, then run `MODORBIT_DEFAULTS_DIR=work/defaults sh build.sh package`. Keep those files out of source control. Archive the native app with `ditto -c -k --keepParent packages/ModOrbit.app ModOrbit-3.2-macOS-arm64.zip` on Apple silicon.
 
 For the end-to-end Windows update fixture, use an existing Python 3 to create a disposable OneClient registry and then run the test against that exact directory. The feed is synthetic.
 

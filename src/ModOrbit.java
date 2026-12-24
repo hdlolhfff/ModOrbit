@@ -9,10 +9,10 @@ import java.util.stream.Stream;
 import java.io.*;
 
 public class ModOrbit extends JFrame {
-    static final String VERSION = "3.1";
+    static final String VERSION = "3.2";
     static Color bg=new Color(16,19,21), panel=new Color(30,34,37), white=new Color(230,236,237), green=new Color(85,225,151);
     JComboBox<Target> targets=new JComboBox<>();
-    JLabel loaders=new JLabel("Fabric");
+    JLabel loaders=new JLabel("—");
     JTextField game=new JTextField(7),build=new JTextField(7),runtime=new JTextField(7);
     List<JToggleButton> groups=new ArrayList<>();
     JTextArea output=new JTextArea(17,70);
@@ -28,6 +28,8 @@ public class ModOrbit extends JFrame {
     boolean busy;
     record Selection(Target target,String game,String loader,String build,String runtime,List<String> categories){}
     Selection approved;
+    String discoverySummary = "";
+    final Set<Path> confirmedFabric = new HashSet<>();
     JPanel row(Component... components){
         JPanel p=new JPanel(new FlowLayout(FlowLayout.LEFT,7,5));
         for(Component c:components)p.add(c);
@@ -77,6 +79,11 @@ public class ModOrbit extends JFrame {
                 var found=Target.browse(fc.getSelectedFile().toPath());
                 if(found.isEmpty())throw new IOException("No registered OneClient clusters in this folder.");
                 for(Target t:found){
+                    if(t.oneClientData()==null && t.loader().isBlank()){
+                        if(!yes("No launcher metadata was found. Is this the game folder of a standalone Fabric installation?\n"+t.root()))
+                            return;
+                        confirmedFabric.add(t.root());
+                    }
                     for(int i=targets.getItemCount()-1;i>=0;i--)
                         if(targets.getItemAt(i).root().equals(t.root()))targets.removeItemAt(i);
                     targets.addItem(t);
@@ -131,25 +138,38 @@ public class ModOrbit extends JFrame {
             Path data=OneClient.defaultData();
             if(data!=null)for(Target t:OneClient.discover(data))targets.addItem(t);
         }catch(Exception ex){problem="OneClient discovery: "+ex.getMessage();}
-        for(Target t:Target.findPrism())targets.addItem(t);
+        int count=targets.getItemCount();
+        int ready=0;
+        for(int i=0;i<count;i++){
+            Target t=targets.getItemAt(i);
+            if(t.issue().isBlank() && t.installIssue().isBlank())ready++;
+            if(t.clusterId().isBlank() && problem.isBlank())problem=t.issue();
+        }
+        var prism=Target.findPrism();
+        for(Target t:prism)targets.addItem(t);
+        discoverySummary="OneClient: "+count+" found, "+ready+" ready    /    Prism: "+prism.size()+" found";
+        if(count==0 && problem.isBlank() && OneClient.config()!=null)
+            problem="Browse to OneClient's data folder if it was moved.";
+        if(!problem.isBlank())discoverySummary+="    /    "+problem;
+        targets.setToolTipText(discoverySummary);
         targets.setSelectedIndex(targets.getItemCount()==1?0:-1);
         if(previous!=null)for(int i=0;i<targets.getItemCount();i++){
             if(targets.getItemAt(i).root().equals(previous.root())){targets.setSelectedIndex(i);break;}
         }
         select();
-        if(!problem.isBlank())status.setText(problem);
+        if(!problem.isBlank())status.setText(discoverySummary);
     }
 
     void select(){
         discard();
         Target t=(Target)targets.getSelectedItem();
         game.setText(t==null?"":t.game());runtime.setText(t==null?"":t.javaVersion());build.setText(t==null?"":t.build());
-        loaders.setText(t==null?"—":t.loader().isBlank()?"Fabric":t.loader());
+        loaders.setText(t==null?"—":t.loader().isBlank()?(confirmedFabric.contains(t.root())?"Fabric":"Unknown"):t.loader());
         destination.setText(t==null||t.mods()==null?"":t.mods().toString());
         destination.setCaretPosition(0);
         gameDestination.setText(t==null||t.gameRoot()==null?"":t.gameRoot()+(t.sharesGameRoot()?"  (shared)":""));
         gameDestination.setCaretPosition(0);
-        game.setEditable(t!=null&&t.game().isBlank());
+        game.setEditable(t!=null&&t.oneClientData()==null&&t.game().isBlank());
         build.setEditable(t!=null&&t.build().isBlank()&&t.oneClientData()==null);
         runtime.setEditable(t!=null&&(t.oneClientData()==null||t.javaVersion().isBlank()));
         updateTargetActions();
@@ -159,12 +179,12 @@ public class ModOrbit extends JFrame {
         Target t=(Target)targets.getSelectedItem();
         boolean available=t!=null&&t.issue().isBlank();
         preview.setEnabled(available);
-        bars.setEnabled(available&&t.hotbarRoot()!=null&&(t.game().isBlank()||t.game().equals("1.21.11")));
+        bars.setEnabled(available&&t.installIssue().isBlank()&&t.hotbarRoot()!=null&&(t.game().isBlank()||t.game().equals("1.21.11")));
         install.setEnabled(available&&t.installIssue().isBlank()&&plan!=null&&(plan.files.size()>plan.reused.size()||!settingsPlan.changes().isEmpty()));
         checkUpdates.setEnabled(available&&t.oneClientData()!=null&&t.installIssue().isBlank());
-        reviewManaged.setEnabled(t!=null&&t.oneClientData()!=null);
+        reviewManaged.setEnabled(available&&t.oneClientData()!=null&&!t.clusterId().isBlank());
         applyUpdates.setEnabled(checkUpdates.isEnabled()&&updatePlan!=null&&!updatePlan.changes.isEmpty());
-        status.setText(t==null?"Choose a target and one or more groups":
+        status.setText(t==null?discoverySummary:
             !t.issue().isBlank()?t.issue():!t.installIssue().isBlank()?t.installIssue():"Choose groups to install or check installed mods for updates");
     }
 
@@ -181,7 +201,10 @@ public class ModOrbit extends JFrame {
         t.revalidate();
         String g=game.getText().trim();
         if(!Target.isSupportedGame(g))throw new IOException("Enter an exact release, 1.16 or later");
-        return new Selection(t,g,t.loader().isEmpty()?"fabric":t.loader(),build.getText().trim(),runtime.getText().trim(),groups.stream().filter(AbstractButton::isSelected).map(AbstractButton::getText).toList());
+        String loader=t.loader();
+        if(loader.isBlank() && t.oneClientData()==null && confirmedFabric.contains(t.root()))loader="fabric";
+        if(!Target.supportedCombination(g,loader))throw new IOException("Unknown or unsupported loader and game version.");
+        return new Selection(t,g,loader,build.getText().trim(),runtime.getText().trim(),groups.stream().filter(AbstractButton::isSelected).map(AbstractButton::getText).toList());
     }
     Installer newInstaller(Selection s)throws IOException{
         return new Installer(s.target.mods().getParent(),s.game,s.loader,this::log);
@@ -241,6 +264,7 @@ public class ModOrbit extends JFrame {
     void hotbar(){
         try{
             Selection s=selection();
+            if(!s.target.installIssue().isBlank())throw new IOException(s.target.installIssue());
             Path root=s.target.hotbarRoot();
             if(root==null)throw new IOException("Choose a target with a dedicated game folder for hotbar import.");
             var fc=new JFileChooser();

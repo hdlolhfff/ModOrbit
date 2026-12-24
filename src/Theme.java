@@ -53,7 +53,7 @@ class Theme {
                             super.getListCellRendererComponent(list,v,index,selected,focus);
                             setBorder(new EmptyBorder(4,7,4,7));setOpaque(true);
                             setBackground(selected?accent:ink);setForeground(selected?ink:text);
-                            if(v==null){setText("Select a OneClient cluster or browse…");setForeground(muted);}
+                            if(v==null){setText("Select a OneClient or Prism instance, or browse…");setForeground(muted);}
                             return this;
                         }
                     });

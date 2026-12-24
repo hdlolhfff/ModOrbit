@@ -65,8 +65,8 @@ Assert-Exit 'Testing existing-mod updates'
 
 $assets = (New-Item -Path (Join-Path $scratch 'assets') -ItemType Directory).FullName
 $suffix = if ($env:MODORBIT_PERSONAL_INPUT -eq 'true') { '' } else { '-fixture' }
-$zip = Join-Path $assets "ModOrbit-3.1-Windows-x64$suffix.zip"
-$exe = Join-Path $assets "ModOrbit-3.1-Standalone-Windows-x64$suffix.exe"
+$zip = Join-Path $assets "ModOrbit-3.2-Windows-x64$suffix.zip"
+$exe = Join-Path $assets "ModOrbit-3.2-Standalone-Windows-x64$suffix.exe"
 [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $native 'ModOrbit'), $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
 try {
