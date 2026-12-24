@@ -1,0 +1,40 @@
+name: Verify ModOrbit 3.0 assets and update download instructions
+on:
+  push:
+    branches: [build/verify-3.0]
+permissions:
+  contents: write
+jobs:
+  verify:
+    if: github.repository == 'hdlolhfff/ModOrbit' && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check published hashes and document both platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: hdlolhfff/ModOrbit
+        run: |
+          set -eu
+          test "$(gh api repos/hdlolhfff/ModOrbit/git/refs/tags/3.0 --jq .object.sha)" = 'cb7ed5bf899018231dba4171514403643c4d7d61'
+          gh release view 3.0 --json assets --jq '.assets[] | [.digest,.name] | join("  ")' | tee hashes
+          grep -Fx 'sha256:0f1ac2e3c252a622f19361accb4e221d0c8f4f4da6c2cf264fad2a08a56b3c1b  ModOrbit-3.0-macOS-arm64.zip' hashes
+          grep -Fx 'sha256:bc3738db35a500045137a6ce08283cc2a820009eeb5daf590d2caff952f70257  ModOrbit-3.0-Windows-x64.zip' hashes
+          grep -Fx 'sha256:3cfc778cedc949d65ae2aa5e85c658fabd5e21e7427bd8bfd650e57cbda12537  ModOrbit-3.0-Standalone-Windows-x64.exe' hashes
+          cat > notes.md <<'EOF'
+          ## Choose your download
+          
+          - **macOS on Apple silicon** — Extract `ModOrbit-3.0-macOS-arm64.zip` and open `ModOrbit.app`. The app is ad hoc signed and has no Apple notarization.
+          - **Windows x64 standalone** — Run `ModOrbit-3.0-Standalone-Windows-x64.exe` directly.
+          - **Windows x64 portable** — Extract `ModOrbit-3.0-Windows-x64.zip` and run `ModOrbit\ModOrbit.exe`. Keep its folder together.
+          
+          All three packages include Java. Check the SHA-256 shown by GitHub for your download. The Windows executables are unsigned.
+          
+          ## What's new
+          
+          ModOrbit now detects OneClient on macOS and uses the system SQLite library to read cluster metadata. Quit Minecraft and OneClient before clicking **Refresh**. Select a OneClient or Prism instance, then review the target and preview before installing.
+          
+          Fabric, Forge and NeoForge are supported. All packages include the same Minecraft 1.21.11 hotbar and options as 2.2. Presets back up replaced settings. On older Minecraft versions, ModOrbit skips the options file and the hotbar may be incompatible.
+          EOF
+          gh release edit 3.0 --notes-file notes.md
+          gh release view 3.0 --json body --jq .body | grep -F 'Windows x64 standalone'
