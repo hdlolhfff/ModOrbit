@@ -207,7 +207,7 @@ public class ModOrbit extends JFrame {
         return new Selection(t,g,loader,build.getText().trim(),runtime.getText().trim(),groups.stream().filter(AbstractButton::isSelected).map(AbstractButton::getText).toList());
     }
     Installer newInstaller(Selection s)throws IOException{
-        return new Installer(s.target.mods().getParent(),s.game,s.loader,this::log);
+        return new Installer(s.target.mods().getParent(),s.game,s.loader,this::log,s.target.oneClientData());
     }
 
     void preview(Selection s)throws Exception{
@@ -218,7 +218,7 @@ public class ModOrbit extends JFrame {
             Installer p=newInstaller(s);
             try{
                 p.loaderVersion=s.build;p.javaVersion=s.runtime;p.languageVersion=s.target.languageBuild();
-                var defaults=GameDefaults.prepare(s.target,s.game,p.stage);
+                var defaults=GameDefaults.prepare(s.target,s.game,p.stage,p.hasProtectedMods());
                 if(s.target.sharesGameRoot())log("Shared OneClient game folder: "+s.target.gameRoot());
                 defaults.report().forEach(this::log);
                 p.verifyGame();

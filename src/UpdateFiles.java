@@ -44,7 +44,10 @@ final class UpdateFiles {
     }
 
     static void checkOriginal(Path path,String expected)throws IOException{
-        if(expected!=null)requireHash(path,expected);
+        if(expected!=null){
+            requireHash(path,expected);
+            if(!ModEntry.singleLink(path))throw new IOException("Refusing to replace a shared or linked file: "+path);
+        }
         else if(!Files.notExists(path,NOFOLLOW_LINKS))throw new IOException("File appeared since preview: "+path);
     }
 
@@ -95,6 +98,7 @@ final class UpdateFiles {
                         Target.validateDirectory(destination,"Destination");
                         Path live=destination.resolve(r.name());
                         requireHash(live,r.replacement());
+                        if(r.original()!=null&&!ModEntry.singleLink(live))throw new IOException("Refusing to restore over shared file "+live);
                         if(r.original()==null)Files.delete(live);
                         else{
                             Path saved=originals.resolve(r.name());

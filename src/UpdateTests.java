@@ -97,15 +97,17 @@ class UpdateTests {
         byte[] other=mod("second","1.0.0"),otherNext=mod("second","2.0.0");
         Path original=localJar(mods,"renamed.jar",old);
         Path second=localJar(mods,"second.jar",other);
-        Path cacheLink=Files.createLink(base.resolve("cache-original.jar"),original);
+        Path linkedMod=localJar(mods,"linked.jar",mod("linked_fixture","1.0"));
+        Path cacheLink=Files.createLink(base.resolve("cache-original.jar"),linkedMod);
         Path disabled=localJar(mods,"sleeping.jar.disabled",mod("sleeping","1.0"));
         var statuses=new ArrayList<String>();
         try(var feed=new Feed(target,statuses)){
             feed.latest("OUTSIDE1",old,next);
             feed.latest("SECOND01",other,otherNext);
+            feed.latest("LINKED01",Files.readAllBytes(cacheLink),mod("linked_fixture","2.0"));
             feed.prepare(new UpdateOwnership("",false,Map.of(),Map.of(),Map.of(),List.of()));
             Tests.check(feed.changes.size()==2&&status(feed,"renamed.jar","1.0.0 → 1.1.0"),"outside-catalog update and version preview");
-            Tests.check(Files.mismatch(original,cacheLink)==-1&&Arrays.equals(Files.readAllBytes(original),old),"preview leaves original and original hard link intact");
+            Tests.check(Files.isSameFile(linkedMod,cacheLink)&&status(feed,"linked.jar","READ ONLY")&&Arrays.equals(Files.readAllBytes(original),old),"preview leaves original and original hard link intact");
             Tests.check(status(feed,"sleeping.jar.disabled","DISABLED")&&feed.downloads==2,"disabled not downloaded");
             List<UpdateFiles.Replacement> replacements=replacements(feed);
             Path stage=replacements.getFirst().staged();
@@ -126,7 +128,7 @@ class UpdateTests {
             Path backup=UpdateFiles.apply(applyMods,replacements,()->{},statuses::add,UpdateFiles::atomicSwap);
             Tests.check(Arrays.equals(Files.readAllBytes(original),next)&&Arrays.equals(Files.readAllBytes(second),otherNext),
                 "apply replaces exact paths");
-            Tests.check(Arrays.equals(Files.readAllBytes(cacheLink),old)&&Arrays.equals(Files.readAllBytes(backup.resolve("originals/renamed.jar")),old),
+            Tests.check(Files.isSameFile(linkedMod,cacheLink)&&Arrays.equals(Files.readAllBytes(backup.resolve("originals/renamed.jar")),old),
                 "OneClient hard-linked cache and independent backup are unchanged");
             Tests.check(Files.isRegularFile(backup.resolve("recovery.txt"))&&Files.exists(disabled)&&
                 !Files.exists(mods.resolve("new.jar"))&&!Files.exists(mods.getParent().resolve(".modorbit-update.lock")),
@@ -200,8 +202,9 @@ class UpdateTests {
         localJar(mods,"broken.jar",new byte[]{1,2,3});
         try(var feed=new Feed(target,new ArrayList<>())){
             feed.latest("LIBRARY2",lib,mod("lib","2.0"));
-            feed.prepare(new UpdateOwnership("",false,Map.of(),Map.of(),Map.of(),List.of()));
-            Tests.check(feed.changes.isEmpty()&&feed.downloads==0&&status(feed,"broken.jar","UNKNOWN"),"uninspectable active JAR blocks unsafe updates");
+            Tests.blocked(()->feed.prepare(new UpdateOwnership("",false,Map.of(),Map.of(),Map.of(),List.of())),
+                "uninspectable active JAR aborts the inventory");
+            Tests.check(feed.changes.isEmpty()&&feed.downloads==0,"uninspectable active JAR blocks unsafe updates");
         }
     }
 

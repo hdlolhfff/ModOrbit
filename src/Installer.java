@@ -16,29 +16,43 @@ class Installer extends Resolver implements AutoCloseable {
     Map<String,Mod> inspected=new LinkedHashMap<>();
     Map<String,Mod> existing=new LinkedHashMap<>();
     Set<String> names=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-    Map<String,String> snapshot;
+    final Path oneClientData;
+    record Entry(ModEntry.Stamp stamp, ModEntry.State active) {}
+    Map<String,Entry> snapshot;
     Installer(Path root,String game,String loader,Consumer<String> log)throws IOException{
+        this(root,game,loader,log,null);
+    }
+    Installer(Path root,String game,String loader,Consumer<String> log,Path data)throws IOException{
         super(game,loader);
+        oneClientData=data;
         if(!Target.supportedCombination(game,loader))throw skip("Unsupported Minecraft / loader combination: "+game+" "+loader);
         this.root=root.toRealPath();mods=this.root.resolve("mods");this.log=log;
         snapshot=scan(true);
         stage=Files.createTempDirectory("modorbit-");
     }
-    Map<String,String> scan(boolean inspect)throws IOException{
-        Map<String,String> state=new TreeMap<>();
-        if(!Files.exists(mods,NOFOLLOW_LINKS))return state;
+    Map<String,Entry> scan(boolean inspect)throws IOException{
+        Map<String,Entry> state=new TreeMap<>();
+        if(Files.notExists(mods,NOFOLLOW_LINKS))return state;
         Target.validateMods(mods);
         try(var paths=Files.list(mods)){
-            for(Path p:paths.toList()){
+            for(Path p:paths.sorted().toList()){
                 String n=p.getFileName().toString();
-                if(Files.isSymbolicLink(p))throw skip("Linked mod entry "+n);
-                state.put(n,Files.size(p)+" "+Files.getLastModifiedTime(p));
-                if(inspect){
-                    names.add(n);
-                    if(n.toLowerCase().endsWith(".jar.disabled")){log.accept("PRESERVE disabled (inactive)  "+n);continue;}
-                    if(n.toLowerCase().matches(".*\\.jar(\\.disabled)?")){
-                        try{existing.put(n,inspect(p,loader,game));}
-                        catch(Exception e){throw skip("Cannot exclude conflicts in "+n+" ("+e+")");}
+                String lower=n.toLowerCase(Locale.ROOT);
+                if(inspect && !names.add(n))throw skip("Ambiguous mod filenames: "+n);
+                if(lower.endsWith(".jar")){
+                    var read=ModEntry.read(p,oneClientData,loader,game,inspect);
+                    state.put(n,new Entry(read.state().location().entry(),read.state()));
+                    if(inspect){
+                        existing.put(n,read.mod());
+                        if(read.state().location().protectedEntry())log.accept("READ ONLY  "+n+"  (linked or shared)");
+                    }
+                }else{
+                    var attrs=ModEntry.attrs(p);
+                    state.put(n,new Entry(new ModEntry.Stamp(attrs),null));
+                    if(lower.endsWith(".jar.disabled")){
+                        if(inspect)log.accept("PRESERVE disabled (inactive)  "+n);
+                    }else if(attrs.isSymbolicLink()||attrs.isOther()){
+                        throw skip("Unsupported linked or special entry in mods: "+n);
                     }
                 }
             }
@@ -237,8 +251,7 @@ class Installer extends Resolver implements AutoCloseable {
             try{
                 requireAllowedFile(f);
                 if(!n.matches("[^/\\\\:*?\"<>|\\p{Cntrl}]+\\.jar")||n.startsWith("."))throw skip("Unsafe filename");
-                if(existing.containsKey(n)&&Files.size(mods.resolve(n))<=LIMIT&&
-                    digest(Files.readAllBytes(mods.resolve(n)),f.hash().length()).equals(f.hash())&&client(existing.get(n).meta)){
+                if(existing.containsKey(n)&&snapshot.get(n).active().hash().equals(f.hash())&&client(existing.get(n).meta)){
                     Mod present=existing.get(n);
                     requireAllowedMod(present);
                     inspected.put(f.id(),present);reused.add(f.id());return;
@@ -317,6 +330,9 @@ class Installer extends Resolver implements AutoCloseable {
             Files.write(temp,bytes);
             Files.createLink(dest,temp);
         }finally{Files.deleteIfExists(temp);}
+    }
+    boolean hasProtectedMods(){
+        return snapshot.values().stream().anyMatch(e->e.active()!=null && e.active().location().protectedEntry());
     }
     void verifyInstallTarget()throws IOException{
         if(!snapshot.equals(scan(false)))throw skip("Target changed. Preview again");

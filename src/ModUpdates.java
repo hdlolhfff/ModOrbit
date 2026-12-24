@@ -20,7 +20,8 @@ class ModUpdates extends Resolver implements AutoCloseable {
     final String javaVersion;
     final Consumer<String> report;
     final List<Change> changes=new ArrayList<>();
-    private Map<String,String> snapshot;
+    private record Entry(String hash, ModEntry.State active, ModEntry.Stamp stamp) {}
+    private Map<String,Entry> snapshot;
     private UpdateOwnership ownership;
 
     ModUpdates(Target target,String javaVersion,Consumer<String> report)throws IOException{
@@ -49,31 +50,13 @@ class ModUpdates extends Resolver implements AutoCloseable {
 
     void prepare(UpdateOwnership owner)throws IOException{
         ownership=owner;
-        snapshot=snapshot();
         List<Installed> installed=new ArrayList<>();
-        List<String> hashes=new ArrayList<>();
-        boolean incomplete=false;
-        for(var entry:snapshot.entrySet()){
-            String name=entry.getKey();
-            String hash=entry.getValue();
-            if(name.toLowerCase(Locale.ROOT).endsWith(".disabled")){
-                report.accept("DISABLED  "+name);
-                continue;
-            }
-            try{
-                if(hash.isEmpty())throw skip("Linked or non-regular JAR");
-                var mod=Installer.inspect(mods.resolve(name),loader,game);
-                installed.add(new Installed(name,hash,mod,new Json(null)));
-                if(Installer.client(mod.meta()))hashes.add(hash);
-            }catch(IOException | RuntimeException ex){
-                incomplete=true;
-                report.accept("UNKNOWN  "+name+"  "+ex.getMessage());
-            }
-        }
-        if(incomplete){
-            report.accept("Updates are blocked because at least one active JAR could not be inspected for conflicts.");
+        snapshot=snapshot(installed);
+        if(snapshot.values().stream().noneMatch(e->e.active()!=null && !e.active().location().protectedEntry())){
+            report.accept("No independently replaceable active JARs. Linked mods stay under launcher control.");
             return;
         }
+        List<String> hashes=installed.stream().filter(i->Installer.client(i.mod().meta())).map(Installed::hash).toList();
         var sources=lookup(hashes.stream().distinct().toList());
         List<Installed> identified=installed.stream().map(old->
             new Installed(old.name(),old.hash(),old.mod(),source(sources,old.hash()))).toList();
@@ -91,16 +74,31 @@ class ModUpdates extends Resolver implements AutoCloseable {
         report.accept("\nUPDATE PREVIEW  "+changes.size()+" replacement(s) in "+mods);
     }
 
-    private Map<String,String> snapshot()throws IOException{
-        Map<String,String> state=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private Map<String,Entry> snapshot(List<Installed> installed)throws IOException{
+        Map<String,Entry> state=new TreeMap<>();
+        Set<String> names=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         Target.validateMods(mods);
         if(Files.notExists(mods,NOFOLLOW_LINKS))return state;
         try(var stream=Files.list(mods)){
             for(Path path:stream.sorted().toList()){
                 String name=path.getFileName().toString();
-                if(!name.toLowerCase(Locale.ROOT).matches(".+[.]jar([.]disabled)?"))continue;
-                String hash=Files.isRegularFile(path,NOFOLLOW_LINKS)?UpdateFiles.hash(path,"SHA-512"):"";
-                if(state.putIfAbsent(name,hash)!=null)throw skip("Ambiguous JAR filenames: "+name);
+                String lower=name.toLowerCase(Locale.ROOT);
+                if(!lower.endsWith(".jar")&&!lower.endsWith(".jar.disabled"))continue;
+                if(!names.add(name))throw skip("Ambiguous JAR filenames: "+name);
+                if(lower.endsWith(".disabled")){
+                    var attrs=ModEntry.attrs(path);
+                    String hash=attrs.isRegularFile()?UpdateFiles.hash(path,"SHA-512"):"";
+                    state.put(name,new Entry(hash,null,new ModEntry.Stamp(attrs)));
+                    if(installed!=null)report.accept("DISABLED  "+name);
+                    continue;
+                }
+                var read=ModEntry.read(path,target.oneClientData(),loader,game,installed!=null);
+                var active=read.state();
+                state.put(name,new Entry(active.hash(),active,active.location().entry()));
+                if(installed!=null){
+                    installed.add(new Installed(name,active.hash(),read.mod(),new Json(null)));
+                    if(active.location().protectedEntry())report.accept("READ ONLY  "+name+"  (linked or shared)");
+                }
             }
         }
         return state;
@@ -131,6 +129,7 @@ class ModUpdates extends Resolver implements AutoCloseable {
     }
 
     private Change propose(Installed old,List<Installed> installed)throws IOException{
+        if(snapshot.get(old.name()).active().location().protectedEntry())return null;
         if(!Installer.client(old.mod().meta()))throw skip("Server-only mod.");
         String restriction=ownership.restriction(old.name(),mods.resolve(old.name()),old.project());
         if(!restriction.isEmpty())throw skip(restriction);
@@ -175,7 +174,7 @@ class ModUpdates extends Resolver implements AutoCloseable {
             if(jars.size()!=1){reason="Release has no unambiguous primary mod JAR.";continue;}
             Json jar=jars.getFirst();
             String hash=jar.get("hashes").str("sha512");
-            if(!hash.matches("[0-9a-f]{128}")||snapshot.containsValue(hash)){
+            if(!hash.matches("[0-9a-f]{128}")||snapshot.values().stream().anyMatch(e->e.hash().equals(hash))){
                 reason="Replacement has an invalid digest or its bytes are already present in the cluster.";
                 continue;
             }
@@ -330,7 +329,7 @@ class ModUpdates extends Resolver implements AutoCloseable {
 
     private void recheck()throws IOException{
         validateTarget();
-        if(!snapshot.equals(snapshot())||!ownership.equals(UpdateOwnership.read(target)))
+        if(!snapshot.equals(snapshot(null))||!ownership.equals(UpdateOwnership.read(target)))
             throw skip("Cluster files or OneClient ownership changed. Check for updates again.");
     }
 
@@ -339,7 +338,12 @@ class ModUpdates extends Resolver implements AutoCloseable {
         for(Change change:changes){
             requireAllowedProject(change.source().str("project_id"));
             requireAllowedRequirements(dependencies(change.source()).required());
-            Installer.requireAllowedMod(Installer.inspect(mods.resolve(change.file().name()),loader,game));
+            Path live=mods.resolve(change.file().name());
+            var current=ModEntry.read(live,target.oneClientData(),loader,game,true);
+            if(current.state().location().protectedEntry() ||
+                !current.state().equals(snapshot.get(change.file().name()).active()))
+                throw skip("Mod changed or became linked: "+live.getFileName());
+            Installer.requireAllowedMod(current.mod());
             Installer.requireAllowedMod(Installer.inspect(change.file().staged(),loader,game));
         }
         return UpdateFiles.apply(mods,changes.stream().map(Change::file).toList(),this::recheck,report,UpdateFiles::atomicSwap);

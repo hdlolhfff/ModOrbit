@@ -24,6 +24,7 @@ src/Json.java
 src/Live.java
 src/LoaderTests.java
 src/MavenRange.java
+src/ModEntry.java
 src/ModOrbit.java
 src/ModUpdates.java
 src/OneClient.java
@@ -36,6 +37,7 @@ src/UpdateFiles.java
 src/UpdateOwnership.java
 src/UpdateTests.java
 src/Versions.java
+src/WindowsLinks.java
 src/SystemSqlite.java
 standalone/README.md
 standalone/build.py

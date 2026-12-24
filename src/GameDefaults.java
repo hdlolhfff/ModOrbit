@@ -28,7 +28,7 @@ final class GameDefaults {
         }
     }
 
-    static Prepared prepare(Target target,String game,Path stage) {
+    static Prepared prepare(Target target,String game,Path stage,boolean preserveExisting) {
         Path directory=target.gameRoot();
         List<String> rows=new ArrayList<>();
         List<UpdateFiles.Replacement> changes=new ArrayList<>();
@@ -39,6 +39,11 @@ final class GameDefaults {
             if(!Files.isDirectory(directory,NOFOLLOW_LINKS))throw new IOException("The game directory does not exist.");
             for(String name:NAMES){
                 Path dest=directory.resolve(name);
+                if(!Files.notExists(dest,NOFOLLOW_LINKS) &&
+                    (preserveExisting || !Files.isRegularFile(dest,NOFOLLOW_LINKS) || !ModEntry.singleLink(dest))){
+                    rows.add("PRESERVED  "+dest+"  (linked mods or shared settings)");
+                    continue;
+                }
                 if(older&&name.equals("options.txt")){
                     rows.add("SKIP  "+dest+"  (Minecraft "+SOURCE_GAME+" options cannot safely downgrade. Existing file stays in place.)");
                     continue;

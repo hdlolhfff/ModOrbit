@@ -10,7 +10,7 @@ OneClient can stay open during discovery, preview, installation and updates. Clo
 
 ## Run on Windows x64
 
-Run `ModOrbit-3.2-Standalone-Windows-x64.exe`. The standalone launcher extracts the app to a temporary folder and removes it when the app closes. The app includes its own Java runtime. Windows 10 or 11 supplies SQLite for reading OneClient metadata.
+Run `ModOrbit-3.2-Standalone-Windows-x64.exe`. The launcher extracts the app to a temporary folder and removes it when the app closes. The app includes its own Java runtime. Windows 10 or 11 supplies SQLite for reading OneClient metadata.
 
 ## Select an instance and install mods
 
@@ -35,6 +35,14 @@ Fabric Loader 0.15 or newer lets OneClient use `clusters\<registered folder>\mod
 - Forge and NeoForge use the verified dedicated or isolated game directory for mods. OneClient Forge-family clusters that swap a shared mods directory, unavailable loader builds, and loaders such as Ornithe show an availability message.
 - A cluster with incomplete setup or no pinned build can be previewed when there is exactly one verifiable cached launch profile. Complete setup and confirm the build in OneClient before installing.
 - Game Java comes from the configured runtime when available. For automatic selection, ModOrbit uses the cached launch profile or OneClient’s bundle Java major.
+
+## Linked mods
+
+ModOrbit reads direct symbolic links in a registered OneClient cluster when they point to regular JARs under that installation's `metadata/packages/mods` directory. It inspects independent temporary copies, including declared nested mods. Linked files still count for filename, mod ID, dependency and conflict checks. Preview records the link destination and SHA-512 hash and checks again before installation or updates.
+
+Use OneClient to update linked files. Symbolic links, hard links and files with unknown link counts are read-only to the updater. An active broken, redirected, external or uninspectable link blocks changes. Repair it in OneClient and refresh. Disabled JARs remain inactive. The installed file inspection limit is 512 MiB per JAR. The download limit remains 128 MiB.
+
+When a preset finds protected active mods, it preserves existing hotbars and options. It can still offer missing compatible defaults. Review the file list before confirming.
 
 ## Bundled game settings
 
