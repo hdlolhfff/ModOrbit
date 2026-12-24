@@ -27,25 +27,25 @@ final class SystemSqlite {
     }
 
     static List<List<String>> read(Path path, String query, int columns) throws IOException {
-        // An immutable SQLite connection will neither lock the DB nor create sidecars.
-        // It also skips WAL recovery, so refuse a database with outstanding journal data.
-        checkJournal(path);
+        // A normal read-only connection follows committed WAL frames. Each SELECT
+        // holds its snapshot only until the statement is finalized.
         var before = Files.readAttributes(path, BasicFileAttributes.class);
         try (Arena arena = Arena.ofConfined()) {
             var sqlite = new SystemSqlite(arena);
             var out = arena.allocate(ADDRESS);
-            String uri = path.toUri().toASCIIString() + "?mode=ro&immutable=1";
+            String uri = path.toUri().toASCIIString() + "?mode=ro";
             int opened = (int)sqlite.command("open_v2", ADDRESS, ADDRESS, JAVA_INT, ADDRESS)
                 .invoke(arena.allocateFrom(uri), out, 0x41, MemorySegment.NULL); // READONLY | URI
             var db = out.get(ADDRESS, 0);
             try {
-                if (opened != 0) throw new IOException("Cannot open OneClient database (SQLite " + opened + ")");
+                if (opened != 0) throw failure(opened, "Cannot open OneClient database");
+                int timeout = (int)sqlite.command("busy_timeout", ADDRESS, JAVA_INT).invoke(db, 750);
+                if (timeout != 0) throw failure(timeout, "Cannot configure OneClient database reader");
                 var result = sqlite.rows(arena, db, query, columns);
-                checkJournal(path);
+                // Checkpoints may change size and timestamps without replacing the database.
                 var after = Files.readAttributes(path, BasicFileAttributes.class);
-                if (before.size() != after.size() || !before.lastModifiedTime().equals(after.lastModifiedTime()) ||
-                    !Objects.equals(before.fileKey(), after.fileKey()))
-                    throw new IOException("OneClient database changed during discovery. Refresh after it finishes saving.");
+                if (!Objects.equals(before.fileKey(), after.fileKey()))
+                    throw new IOException("OneClient database was replaced. Refresh and try again.");
                 return result;
             } finally {
                 if (!db.equals(MemorySegment.NULL)) sqlite.command("close", ADDRESS).invoke(db);
@@ -59,14 +59,11 @@ final class SystemSqlite {
         }
     }
 
-    private static void checkJournal(Path path) throws IOException {
-        for (String suffix : List.of("-wal", "-journal")) {
-            Path file = path.resolveSibling(path.getFileName() + suffix);
-            try {
-                if (Files.size(file) > 0)
-                    throw new IOException("Close OneClient so its database can finish saving, then refresh.");
-            } catch (NoSuchFileException ignored) { }
-        }
+    private static IOException failure(int code, String message) {
+        return switch (code & 0xff) {
+            case 5, 6 -> new IOException("OneClient is saving changes. Wait a moment, then refresh and try again.");
+            default -> new IOException(message + " (SQLite " + code + ")");
+        };
     }
 
     private List<List<String>> rows(Arena arena, MemorySegment db, String query, int columns)
@@ -74,7 +71,7 @@ final class SystemSqlite {
         var out = arena.allocate(ADDRESS);
         int prepared = (int)command("prepare_v2", ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS)
             .invoke(db, arena.allocateFrom(query), -1, out, MemorySegment.NULL);
-        if (prepared != 0) throw new IOException("Unsupported OneClient database schema (SQLite " + prepared + ")");
+        if (prepared != 0) throw failure(prepared, "Cannot query OneClient database");
         var statement = out.get(ADDRESS, 0);
         try {
             var step = command("step", ADDRESS);
@@ -92,7 +89,7 @@ final class SystemSqlite {
                 }
                 rows.add(row);
             }
-            if (result != 101) throw new IOException("Cannot read OneClient clusters (SQLite " + result + ")");
+            if (result != 101) throw failure(result, "Cannot read OneClient clusters");
             return rows;
         } finally {
             command("finalize", ADDRESS).invoke(statement);

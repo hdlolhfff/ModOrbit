@@ -1,12 +1,12 @@
-# ModOrbit 3.0
+# ModOrbit 3.1
 
 ModOrbit previews and installs client mods into existing Minecraft Java Edition instances with Fabric, Forge, or NeoForge, starting at Minecraft 1.16 where the loader is available.
 
 ## Run on macOS
 
-On Apple silicon, extract `ModOrbit-3.0-macOS-arm64.zip` and open `ModOrbit.app`. The app includes its Java runtime and uses macOS SQLite. It is ad hoc signed and has no Apple notarization. macOS may require approval in System Settings → Privacy & Security. Verify the archive against the release checksum first.
+On Apple silicon, extract `ModOrbit-3.1-macOS-arm64.zip` and open `ModOrbit.app`. The app includes its Java runtime and uses macOS SQLite. It is ad hoc signed and has no Apple notarization. macOS may require approval in System Settings → Privacy & Security. Verify the archive against the release checksum first.
 
-Quit Minecraft and OneClient before refreshing. ModOrbit checks `~/Library/Application Support/Polyfrost/OneClient` and follows the configured data directory. Prism instances are discovered under `~/Library/Application Support/PrismLauncher/instances`. Use Browse for custom locations.
+OneClient can stay open during discovery, preview, installation and updates. Close Minecraft before changing files. ModOrbit checks `~/Library/Application Support/Polyfrost/OneClient` and follows the configured data directory. Prism instances are discovered under `~/Library/Application Support/PrismLauncher/instances`. Use Browse for custom locations.
 
 ## Run the portable Windows app
 
@@ -21,9 +21,9 @@ Extract the x64 ZIP and run `ModOrbit\ModOrbit.exe`. Keep its folder together. T
 
 ## OneClient
 
-On Windows, ModOrbit looks for `%APPDATA%\Polyfrost\OneClient` and honors the configured data directory. It reads OneClient’s SQLite database in immutable mode and validates the cached Fabric launch profile. The database provides the registered folder, exact game version, loader and pinned build. Cluster display names and exported `.instance.json` files may differ from active settings.
+On Windows, ModOrbit looks for `%APPDATA%\Polyfrost\OneClient` and honors the configured data directory. It reads OneClient’s SQLite database using read-only SQLite snapshots and validates the cached Fabric launch profile. The database provides the registered folder, exact game version, loader and pinned build. Cluster display names and exported `.instance.json` files may differ from active settings.
 
-Fabric Loader 0.15 or newer lets OneClient use `clusters\<registered folder>\mods`, including clusters with shared game directories. The Mods field shows that destination before preview. ModOrbit blocks overridden or redirected mods locations and older managed layouts. If the database has pending journal data, close OneClient before refreshing. [OneClient launch logic](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/launch.rs) · [Fabric mods folder rules](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/fabric.rs)
+Fabric Loader 0.15 or newer lets OneClient use `clusters\<registered folder>\mods`, including clusters with shared game directories. The Mods field shows that destination before preview. ModOrbit blocks overridden or redirected mods locations and older managed layouts. ModOrbit reads committed changes from the write-ahead log. If OneClient holds an exclusive lock, wait for it to finish saving and refresh. Avoid launching or editing the selected instance while ModOrbit writes files. [OneClient launch logic](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/launch.rs) · [Fabric mods folder rules](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/fabric.rs)
 
 - Forge and NeoForge use the verified dedicated or isolated game directory for mods. OneClient Forge-family clusters that swap a shared mods directory, unavailable loader builds, and loaders such as Ornithe show an availability message.
 - A cluster with incomplete setup or no pinned build can be previewed when there is exactly one verifiable cached launch profile. Complete setup and confirm the build in OneClient before installing.
@@ -39,7 +39,7 @@ The Desktop files are from Minecraft 1.21.11 (DataVersion 4671). On older releas
 
 Select an initialized OneClient Fabric cluster and click **Check for updates**. ModOrbit scans its active JARs, including mods outside the catalog. It identifies releases by their exact SHA-512 hash on Modrinth and checks the game version, loader, mod ID, and dependency requirements in both directions. Newer candidates must be stable releases with a strictly higher comparable Fabric manifest version. The report shows the original filename, old and new versions, verified upstream file and any reason for skipping. [Modrinth hash lookup](https://docs.modrinth.com/api/operations/versionsfromhashes/)
 
-Use **Apply updates** after reviewing the report. Close Minecraft and OneClient first. ModOrbit rechecks the cluster, backs up the originals under `<cluster>\modorbit-backup-<id>\originals`, and replaces each approved JAR atomically under the same filename. Keeping the filename lets OneClient recognize the replacement when it resyncs. A failed batch rolls back completed replacements. The backup remains available after success or failure. [OneClient replacement handling](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/shared_dir.rs#L1373-L1440)
+Use **Apply updates** after reviewing the report. Close Minecraft first. OneClient can stay open. Keep the selected instance idle. ModOrbit rechecks the cluster, backs up the originals under `<cluster>\modorbit-backup-<id>\originals`, and replaces each approved JAR atomically under the same filename. Keeping the filename lets OneClient recognize the replacement when it resyncs. A failed batch rolls back completed replacements. The backup remains available after success or failure. [OneClient replacement handling](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/shared_dir.rs#L1373-L1440)
 
 - Disabled files, ambiguous or unknown releases, excluded projects, and OneClient-owned bundle or linked modpack entries stay in place. Use OneClient to update entries it manages as part of a pack or bundle. Independently identifiable mods in the same cluster can still update.
 - Existing mods must satisfy the planned dependencies. The updater does not add dependencies, select prereleases, or search every combination of candidate versions. An uninspectable active JAR blocks the update because it may conflict.
@@ -93,7 +93,7 @@ java -cp dist/ModOrbit.jar SlugTest
 
 For an isolated manual test, browse to `fixtures/gui-1.20`. It contains synthetic Prism metadata and a sentinel file. Use a disposable copy of the fixture for install tests.
 
-On macOS, run `sh ci/test-macos.sh` with JDK 25 and Python 3 to exercise OneClient updates and all three loaders in an isolated home. The script uses generated game settings. For distribution, verify the private settings archive with `python3 ci/prepare-defaults.py work/defaults --reviewed-zip /path/to/defaults.zip`, then run `MODORBIT_DEFAULTS_DIR=work/defaults sh build.sh package`. Keep those files out of source control. Archive the native app with `ditto -c -k --keepParent packages/ModOrbit.app ModOrbit-3.0-macOS-arm64.zip` on Apple silicon.
+On macOS, run `sh ci/test-macos.sh` with JDK 25 and Python 3 to exercise OneClient updates and all three loaders in an isolated home. The script uses generated game settings. For distribution, verify the private settings archive with `python3 ci/prepare-defaults.py work/defaults --reviewed-zip /path/to/defaults.zip`, then run `MODORBIT_DEFAULTS_DIR=work/defaults sh build.sh package`. Keep those files out of source control. Archive the native app with `ditto -c -k --keepParent packages/ModOrbit.app ModOrbit-3.1-macOS-arm64.zip` on Apple silicon.
 
 For the end-to-end Windows update fixture, use an existing Python 3 to create a disposable OneClient registry and then run the test against that exact directory. The feed is synthetic.
 

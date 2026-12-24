@@ -25,7 +25,7 @@ copy /y "%scratch%\input\ModOrbit.jar" dist\ModOrbit.jar >nul || goto failed
 if /i not "%~1"=="package" goto complete
 set "packageDest=%~2"
 if not defined packageDest set "packageDest=packages"
-"%jdkbin%jpackage.exe" --type app-image --name ModOrbit --app-version 3.0 --input "%scratch%\input" --main-jar ModOrbit.jar --dest "%packageDest%" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" || goto failed
+"%jdkbin%jpackage.exe" --type app-image --name ModOrbit --app-version 3.1 --input "%scratch%\input" --main-jar ModOrbit.jar --dest "%packageDest%" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" || goto failed
 :complete
 powershell -NoProfile -Command "$p=(Resolve-Path -LiteralPath '%scratch%').Path; if ([IO.Path]::GetDirectoryName($p) -eq (Resolve-Path -LiteralPath work).Path) { Remove-Item -LiteralPath $p -Recurse -Force }"
 exit /b 0

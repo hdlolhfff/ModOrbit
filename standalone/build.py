@@ -1,4 +1,4 @@
-"""Build the native x64 standalone launcher from a verified ModOrbit 3.0 ZIP."""
+"""Build the native x64 standalone launcher from a verified ModOrbit 3.1 ZIP."""
 
 import argparse
 import ctypes
@@ -14,14 +14,14 @@ import subprocess
 import tempfile
 import zipfile
 
-APP_VERSION = "3.0"
+APP_VERSION = "3.1"
 MAGIC = b"MORBIT02"
 XPRESS_HUFF = 4
 ERROR_INSUFFICIENT_BUFFER = 122
 
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="3.0.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
+  <assemblyIdentity version="3.1.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
       <requestedExecutionLevel level="asInvoker" uiAccess="false" />
@@ -79,7 +79,7 @@ def make_payload(source, work, expected):
     with zipfile.ZipFile(source) as archive:
         cfg = archive.read("ModOrbit/app/ModOrbit.cfg").decode("utf-8-sig")
         if f"java-options=-Djpackage.app-version={APP_VERSION}" not in cfg.splitlines():
-            raise ValueError("Expected a ModOrbit 3.0 app image")
+            raise ValueError("Expected a ModOrbit 3.1 app image")
         with zipfile.ZipFile(io.BytesIO(archive.read("ModOrbit/app/ModOrbit.jar"))) as app:
             for name in ("hotbar.nbt", "options.txt"):
                 app.getinfo("game-defaults/" + name)
@@ -105,12 +105,13 @@ def make_payload(source, work, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--zip", required=True, type=Path, help="Verified 3.0 ZIP")
+    parser.add_argument("--zip", required=True, type=Path, help="Verified 3.1 ZIP")
     parser.add_argument("--sha256", required=True, help="Reviewed SHA-256 of the input ZIP")
     parser.add_argument("--output", required=True, type=Path, help="New output EXE")
     toolchain = parser.add_mutually_exclusive_group(required=True)
     toolchain.add_argument("--toolchain", type=Path, help="Existing llvm-mingw bin directory")
     toolchain.add_argument("--msvc", action="store_true", help="Use an initialized x64 Visual Studio tools environment")
+    parser.add_argument("--package-only", action="store_true", help="Build without running the native test suite")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-fA-F]{64}", args.sha256):
         parser.error("Specify a 64-character SHA-256")
@@ -130,8 +131,8 @@ def main():
 101 RCDATA "payload.bin"
 102 RCDATA "payload.sha256"
 1 VERSIONINFO
-FILEVERSION 3,0,0,0
-PRODUCTVERSION 3,0,0,0
+FILEVERSION 3,1,0,0
+PRODUCTVERSION 3,1,0,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -140,9 +141,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "ModOrbit Standalone"
-      VALUE "FileVersion", "3.0.0.0"
+      VALUE "FileVersion", "3.1.0.0"
       VALUE "ProductName", "ModOrbit"
-      VALUE "ProductVersion", "3.0"
+      VALUE "ProductVersion", "3.1"
     END
   END
   BLOCK "VarFileInfo"
@@ -180,16 +181,17 @@ END
                     "-luser32", "-o", output_name,
                 ], cwd=work, check=True)
 
-        compile_binary("tests.cpp", "tests.exe", False)
-        junction = work / "existing-junction"
-        (work / "junction-target").mkdir()
-        cmd = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
-        subprocess.run([str(cmd), "/d", "/c", "mklink", "/J", junction.name, "junction-target"],
-                       cwd=work, check=True, stdout=subprocess.DEVNULL)
-        try:
-            subprocess.run([str(work / "tests.exe"), "zip-files.txt", junction.name], cwd=work, check=True)
-        finally:
-            junction.rmdir()
+        if not args.package_only:
+            compile_binary("tests.cpp", "tests.exe", False)
+            junction = work / "existing-junction"
+            (work / "junction-target").mkdir()
+            cmd = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
+            subprocess.run([str(cmd), "/d", "/c", "mklink", "/J", junction.name, "junction-target"],
+                           cwd=work, check=True, stdout=subprocess.DEVNULL)
+            try:
+                subprocess.run([str(work / "tests.exe"), "zip-files.txt", junction.name], cwd=work, check=True)
+            finally:
+                junction.rmdir()
         compile_binary("launcher.cpp", "launcher.exe", True)
         with (work / "launcher.exe").open("rb") as built, output.open("xb") as destination:
             shutil.copyfileobj(built, destination)

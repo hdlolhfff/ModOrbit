@@ -9,7 +9,7 @@ import java.util.stream.Stream;
 import java.io.*;
 
 public class ModOrbit extends JFrame {
-    static final String VERSION = "3.0";
+    static final String VERSION = "3.1";
     static Color bg=new Color(16,19,21), panel=new Color(30,34,37), white=new Color(230,236,237), green=new Color(85,225,151);
     JComboBox<Target> targets=new JComboBox<>();
     JLabel loaders=new JLabel("Fabric");
@@ -109,7 +109,7 @@ public class ModOrbit extends JFrame {
                     " in "+settings.directory()+". Existing game files will be backed up.";
                 if(selected.target.sharesGameRoot())message+="\nOther OneClient clusters share this game folder.";
             }
-            if(yes(message+"\nClose Minecraft and OneClient first.")){
+            if(yes(message+"\nClose Minecraft first. OneClient can stay open. Keep the selected instance idle.")){
                 runTask(()->{
                     try{
                         selected.target.revalidate();
@@ -233,7 +233,7 @@ public class ModOrbit extends JFrame {
         if(updates==null||!s.target.equals(updates.target)||!s.runtime.equals(updates.javaVersion))
             throw new IOException("Selection changed. Check for updates again.");
         if(yes("Replace "+updates.changes.size()+" verified JAR(s) in "+updates.mods+
-            "?\nClose Minecraft and OneClient first. Backups will be saved next to the mods folder.")){
+            "?\nClose Minecraft first. OneClient can stay open. Keep the selected instance idle. Backups will be saved next to the mods folder.")){
             runTask(()->{try{updates.apply();}finally{SwingUtilities.invokeLater(this::discard);}});
         }
     }
