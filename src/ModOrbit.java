@@ -9,7 +9,7 @@ import java.util.stream.Stream;
 import java.io.*;
 
 public class ModOrbit extends JFrame {
-    static final String VERSION = "2.2";
+    static final String VERSION = "3.0";
     static Color bg=new Color(16,19,21), panel=new Color(30,34,37), white=new Color(230,236,237), green=new Color(85,225,151);
     JComboBox<Target> targets=new JComboBox<>();
     JLabel loaders=new JLabel("Fabric");

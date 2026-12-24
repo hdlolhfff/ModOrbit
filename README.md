@@ -1,10 +1,18 @@
-# ModOrbit
+# ModOrbit 3.0
 
 ModOrbit previews and installs client mods into existing Minecraft Java Edition instances with Fabric, Forge, or NeoForge, starting at Minecraft 1.16 where the loader is available.
+
+## Run on macOS
+
+On Apple silicon, extract `ModOrbit-3.0-macOS-arm64.zip` and open `ModOrbit.app`. The app includes its Java runtime and uses macOS SQLite. It is ad hoc signed and has no Apple notarization. macOS may require approval in System Settings → Privacy & Security. Verify the archive against the release checksum first.
+
+Quit Minecraft and OneClient before refreshing. ModOrbit checks `~/Library/Application Support/Polyfrost/OneClient` and follows the configured data directory. Prism instances are discovered under `~/Library/Application Support/PrismLauncher/instances`. Use Browse for custom locations.
 
 ## Run the portable Windows app
 
 Extract the x64 ZIP and run `ModOrbit\ModOrbit.exe`. Keep its folder together. The app includes its own Java runtime. Windows 10 or 11 supplies SQLite for reading OneClient metadata.
+
+## Select an instance and install mods
 
 1. Close Minecraft. Use **Refresh** to detect OneClient and Prism instances. Use **Browse** to select a OneClient data folder, its `clusters` folder, or an individual registered cluster. You can also browse to a Prism instance or standalone Fabric game folder.
 2. Select an instance and check **Game**, **Loader**, **Build**, **Game Java** and **Mods**. For a standalone Fabric folder, enter the exact game release, Fabric Loader build and game Java version from the launcher.
@@ -85,6 +93,8 @@ java -cp dist/ModOrbit.jar SlugTest
 
 For an isolated manual test, browse to `fixtures/gui-1.20`. It contains synthetic Prism metadata and a sentinel file. Use a disposable copy of the fixture for install tests.
 
+On macOS, run `sh ci/test-macos.sh` with JDK 25 and Python 3 to exercise OneClient updates and all three loaders in an isolated home. The script uses generated game settings. For distribution, verify the private settings archive with `python3 ci/prepare-defaults.py work/defaults --reviewed-zip /path/to/defaults.zip`, then run `MODORBIT_DEFAULTS_DIR=work/defaults sh build.sh package`. Keep those files out of source control. Archive the native app with `ditto -c -k --keepParent packages/ModOrbit.app ModOrbit-3.0-macOS-arm64.zip` on Apple silicon.
+
 For the end-to-end Windows update fixture, use an existing Python 3 to create a disposable OneClient registry and then run the test against that exact directory. The feed is synthetic.
 
 ```bat
@@ -95,7 +105,9 @@ java --enable-native-access=ALL-UNNAMED -cp dist\ModOrbit.jar UpdateTests "work\
 
 BadOptimizations is excluded from the catalog, dependency resolution, and the OneClient updater. Preview reports when a required dependency is excluded. Existing user-installed copies stay in place.
 
-## Windows 2.2 Actions review build
+## Historical Windows 2.2 Actions review build
+
+These instructions apply to the 2.2 tag.
 
 **Build and verify ModOrbit 2.2 Windows x64** runs unit and GUI tests on disposable instances, builds the ZIP and standalone EXE, and smoke-tests both without Java on `PATH`. It uses the hosted Windows image's JDK 25, Python, and Visual Studio x64 tools. The workflow has read-only repository contents access and uploads packages to Actions artifacts with seven-day retention.
 

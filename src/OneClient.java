@@ -21,6 +21,8 @@ final class OneClient {
         """;
 
     static Path config() {
+        if (System.getProperty("os.name").startsWith("Mac"))
+            return Path.of(System.getProperty("user.home"), "Library", "Application Support", "Polyfrost", "OneClient");
         String roaming = System.getenv("APPDATA");
         return roaming == null || !System.getProperty("os.name").startsWith("Windows")
             ? null : Path.of(roaming, "Polyfrost", "OneClient");
@@ -68,7 +70,7 @@ final class OneClient {
         Path clusters = data.resolve(CLUSTERS);
         if (!clusters.toRealPath().equals(clusters)) throw new IOException("OneClient clusters folder is redirected.");
         List<Target> targets = new ArrayList<>();
-        for (var row : WindowsSqlite.read(data.resolve(DATABASE), QUERY, 14)) {
+        for (var row : SystemSqlite.read(data.resolve(DATABASE), QUERY, 14)) {
             Path folder;
             try {
                 folder = clusters.resolve(row.get(2));

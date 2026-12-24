@@ -18,7 +18,7 @@ record UpdateOwnership(String linkedPackHash, boolean takesBundles, Map<String,L
             FROM clusters c LEFT JOIN cluster_artifacts a ON a.cluster_id=c.id
             WHERE c.id=%s ORDER BY a.cluster_file_name, a.hash
             """.formatted(target.clusterId());
-        var rows=WindowsSqlite.read(target.oneClientData().resolve(OneClient.DATABASE),query,8);
+        var rows=SystemSqlite.read(target.oneClientData().resolve(OneClient.DATABASE),query,8);
         if(rows.isEmpty())throw new IOException("OneClient no longer lists this cluster.");
         var cluster=rows.getFirst();
         boolean isolated=!cluster.get(1).equals("0");

@@ -6,14 +6,19 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import static java.lang.foreign.ValueLayout.*;
 
-// Windows provides SQLite. Use a fixed read-only query and never open launcher data for writing.
-final class WindowsSqlite {
+// Use the operating system's SQLite library. Use a fixed read-only query and never open launcher data for writing.
+final class SystemSqlite {
     private final SymbolLookup symbols;
     private final Linker linker = Linker.nativeLinker();
 
-    private WindowsSqlite(Arena arena) {
-        Path dll = Path.of(System.getenv("SystemRoot"), "System32", "winsqlite3.dll");
-        symbols = SymbolLookup.libraryLookup(dll, arena);
+    private SystemSqlite(Arena arena) {
+        String os = System.getProperty("os.name");
+        Path library;
+        if (os.startsWith("Mac")) library = Path.of("/usr/lib/libsqlite3.dylib");
+        else if (os.startsWith("Windows")) library = Path.of(System.getenv("SystemRoot"), "System32", "winsqlite3.dll");
+        else throw new UnsupportedOperationException("OneClient requires macOS or Windows");
+        // macOS libraries in the dyld shared cache may lack a filesystem entry.
+        symbols = SymbolLookup.libraryLookup(library.toString(), arena);
     }
 
     private MethodHandle command(String name, MemoryLayout... arguments) {
@@ -27,7 +32,7 @@ final class WindowsSqlite {
         checkJournal(path);
         var before = Files.readAttributes(path, BasicFileAttributes.class);
         try (Arena arena = Arena.ofConfined()) {
-            var sqlite = new WindowsSqlite(arena);
+            var sqlite = new SystemSqlite(arena);
             var out = arena.allocate(ADDRESS);
             String uri = path.toUri().toASCIIString() + "?mode=ro&immutable=1";
             int opened = (int)sqlite.command("open_v2", ADDRESS, ADDRESS, JAVA_INT, ADDRESS)
@@ -46,7 +51,7 @@ final class WindowsSqlite {
                 if (!db.equals(MemorySegment.NULL)) sqlite.command("close", ADDRESS).invoke(db);
             }
         } catch (RuntimeException | LinkageError ex) {
-            throw new IOException("Windows SQLite is unavailable: " + ex.getMessage(), ex);
+            throw new IOException("System SQLite is unavailable: " + ex.getMessage(), ex);
         } catch (Throwable ex) {
             if (ex instanceof IOException io) throw io;
             if (ex instanceof Error error) throw error;

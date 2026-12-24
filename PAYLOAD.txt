@@ -36,8 +36,9 @@ src/UpdateFiles.java
 src/UpdateOwnership.java
 src/UpdateTests.java
 src/Versions.java
-src/WindowsSqlite.java
+src/SystemSqlite.java
 standalone/README.md
 standalone/build.py
 standalone/launcher.cpp
 standalone/tests.cpp
+ci/test-macos.sh

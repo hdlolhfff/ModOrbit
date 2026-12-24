@@ -17,15 +17,12 @@ elif [ "${1:-}" = package ]; then
   exit 1
 fi
 "${jdkbin}jar" --create --file "$scratch/input/ModOrbit.jar" --main-class ModOrbit -C "$scratch/classes" .
-"${jdkbin}java" --enable-native-access=ALL-UNNAMED -if [ -n "${MODORBIT_DEFAULTS_DIR:-}" ]; then
-  "${jdkbin}java" -cp "$scratch/input/ModOrbit.jar" GameDefaults
-fi
-cp "$scratch/input/ModOrbit.jar" Tests
+"${jdkbin}java" --enable-native-access=ALL-UNNAMED -cp "$scratch/input/ModOrbit.jar" Tests
 if [ -n "${MODORBIT_DEFAULTS_DIR:-}" ]; then
   "${jdkbin}java" -cp "$scratch/input/ModOrbit.jar" GameDefaults
 fi
 cp "$scratch/input/ModOrbit.jar" dist/ModOrbit.jar
 if [ "${1:-}" = "package" ]; then
-  "${jdkbin}jpackage" --type app-image --name ModOrbit --app-version 2.2 --input "$scratch/input" --main-jar ModOrbit.jar \
+  "${jdkbin}jpackage" --type app-image --name ModOrbit --app-version 3.0 --input "$scratch/input" --main-jar ModOrbit.jar \
     --dest "${2:-packages}" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED"
 fi
