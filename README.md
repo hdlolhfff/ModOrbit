@@ -43,7 +43,9 @@ ModOrbit keeps imported, linked, and bundled ownership with OneClient. The nativ
 
 ## Catalog and validation
 
-Inventory contains 61 entries across FPS, PvP and QoL. All requests those entries. Required dependencies can cross groups. Low On Fire is a resource pack and is skipped by the mod installer.
+The bundled inventory is a snapshot of 31 independently imported mods across FPS, PvP and QoL. It excludes OneClient bundles, including AutoText and BetterCloaks. All selects the entire snapshot. Preview resolves compatible releases from Modrinth for the chosen game version. It does not copy cached files or rescan the package cache.
+
+Only inventory projects can be downloaded during installation, including dependencies across groups. On every launcher, dependencies outside the inventory (such as Sodium or Fabric API) must already be active and match a compatible release by SHA-512. If a requirement is missing, enable it through the launcher and preview again. The separate update checker still covers independently installed mods outside the inventory.
 
 Preview checks Mojang release metadata and exact Modrinth game and loader tags. It verifies candidate JARs with SHA-512 and checks Fabric manifests, including nested client JARs, dependency versions, conflicts, and active files in the destination. It conservatively skips unresolved candidates. Minecraft startup remains the final compatibility check.
 

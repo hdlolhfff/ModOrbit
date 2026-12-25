@@ -152,7 +152,8 @@ class Tests extends Installer{
             hotbar(src,temp,"1.21.11");
             check(Arrays.equals(nbt(123),Files.readAllBytes(dest)),"preserved hotbar");
             try(var paths=Files.list(temp)){check(paths.filter(p->p.getFileName().toString().startsWith("hotbar-")).count()==2,"candidate and backup");}
-            try(var t=new Tests(base)){
+            {
+                var t=new Resolver("1.20","fabric");
                 String data="{\"id\":\"ABC12345\",\"slug\":\"demo\"}";
                 for(String key:List.of("ABC12345","demo"))t.cache.put(MR+"project/"+key,data);
                 t.cache.put(MR+"project/ABC12345/version","[{\"id\":\"release\",\"project_id\":\"ABC12345\",\"game_versions\":[\"1.20\"],\"loaders\":[\"fabric\"],\"files\":[{\"filename\":\"a.jar\",\"hashes\":{\"sha512\":\""+"a".repeat(128)+"\"}}]}]");
@@ -174,7 +175,24 @@ class Tests extends Installer{
                     blocked(()->r.resolve("demo",""),"wrong loader or game");
                 }
             }
-            check(inventory().size()==61&&inventory().stream().allMatch(m->CATEGORIES.contains(m.str("category"))&&!m.str("filename").endsWith(".disabled")),"inventory");
+            var ids=inventory().stream().map(Resolver::id).toList();
+            check(new HashSet<>(ids).size()==31&&ids.containsAll(List.of("OhduvhIc","rIC2XJV4","bEpr0Arc"))
+                &&Collections.disjoint(ids,List.of("AANobbMI","P7dR8mSH","EsAfCjCV")),"independent imports only");
+            Path isolated=Files.createDirectory(base.resolve("catalog"));
+            Path active=Files.createDirectory(isolated.resolve("mods"));
+            byte[] api=jar("fabric-api","");
+            String hash=digest(api,128);
+            Files.write(active.resolve("api.jar.disabled"),api);
+            try(var t=new Installer(isolated,"1.20","fabric",s->{})){
+                check(t.candidateName("P7dR8mSH","api.jar",hash)==null,"disabled bundle dependency");
+                blocked(()->t.download(new FileSpec("P7dR8mSH","v","api.jar","",hash,List.of(),List.of())),"no bundle download");
+            }
+            Files.write(active.resolve("renamed.jar"),api);
+            try(var t=new Installer(isolated,"1.20","fabric",s->{})){
+                check("renamed.jar".equals(t.candidateName("P7dR8mSH","api.jar",hash)),"reuse active bundle by hash");
+                check(t.candidateName("P7dR8mSH","api.jar","a".repeat(128))==null,"wrong bundle hash");
+            }
+            check(inventory().size()==31&&inventory().stream().allMatch(m->CATEGORIES.contains(m.str("category"))&&!m.str("filename").endsWith(".disabled")),"inventory");
             check(Json.parse("\uFEFF{\"id\":\"sample\"}").str("id").equals("sample"),"UTF-8 BOM");
             check(OneClient.usesClusterMods("0.15.0")&&!OneClient.usesClusterMods("0.9.0"),"OneClient mods layout");
             check(Target.isSupportedGame("26.4.1")&&!Target.isSupportedGame("1.8.9"),"supported releases");

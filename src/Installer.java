@@ -21,6 +21,7 @@ class Installer extends Resolver implements AutoCloseable {
         super(game,loader);
         if(!loader.equals("fabric"))throw skip("Only Fabric targets are supported");
         this.root=root.toRealPath();mods=this.root.resolve("mods");this.log=log;
+        for(Json entry:inventory())catalog.add(id(entry));
         snapshot=scan(true);
         stage=Files.createTempDirectory("modorbit-");
     }
@@ -49,7 +50,27 @@ class Installer extends Resolver implements AutoCloseable {
         String algorithm=switch(length){case 128->"SHA-512";default->throw skip("Unsupported digest");};
         return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(data));
     }
-    byte[] download(FileSpec f)throws IOException{return fetch(f.url(),LIMIT);}
+    private final Set<String> catalog=new HashSet<>();
+    private Map<String,String> activeByHash;
+
+    // Dependencies outside the inventory can only reuse an active, verified release.
+    @Override String candidateName(String project,String filename,String hash)throws IOException{
+        if(catalog.contains(project))return filename;
+        if(activeByHash==null){
+            Map<String,String> index=new HashMap<>();
+            for(var entry:existing.entrySet()){
+                Path path=mods.resolve(entry.getKey());
+                if(client(entry.getValue().meta())&&Files.size(path)<=LIMIT)
+                    index.put(UpdateFiles.hash(path,"SHA-512"),entry.getKey());
+            }
+            activeByHash=index;
+        }
+        return activeByHash.get(hash);
+    }
+    byte[] download(FileSpec f)throws IOException{
+        if(!catalog.contains(f.id()))throw skip("Outside inventory: "+f.id());
+        return fetch(f.url(),LIMIT);
+    }
     static byte[] entry(ZipFile zip,ZipEntry e,int max)throws IOException{
         try(var in=zip.getInputStream(e)){
             var bytes=in.readNBytes(max+1);

@@ -65,7 +65,7 @@ class Resolver {
     // These retired catalog projects must also stay out of transitive downloads.
     static final Set<String> EXCLUDED_PROJECTS=Set.of(
         "q4fx1eTg","TQTTVgYE","L0bOPIqR","jE0SjGuf","BS28IdgO","CWqLEOPt",
-        "aEK1KhsC","C5ECgibq","TsB0rgEK","rynRpwv0","OhduvhIc","rIC2XJV4");
+        "aEK1KhsC","C5ECgibq","TsB0rgEK","rynRpwv0");
     static IOException skip(String reason){return new IOException(reason);}
     static String valid(String id)throws IOException{
         if(!id.matches("[a-zA-Z0-9_-]+"))throw skip("Missing or unsafe project ID");
@@ -86,6 +86,7 @@ class Resolver {
         return candidate(id,pin,true);
     }
     Map<String,Set<String>> unsuitable=new HashMap<>();
+    String candidateName(String project,String filename,String hash)throws IOException{return filename;}
     FileSpec candidate(String id,String pin,boolean checkPins)throws IOException{
         id=canonical(id);
         String url=MR+"project/"+valid(id)+"/version";
@@ -100,6 +101,11 @@ class Resolver {
                 if((!f.str("primary").equals("true")&&v.get("files").list().size()!=1)||!f.str("filename").endsWith(".jar"))continue;
                 String hash=f.get("hashes").str("sha512");
                 if(!hash.matches("[0-9a-f]{128}"))continue;
+                String name=candidateName(id,f.str("filename"),hash);
+                if(name==null){
+                    unavailable=" — outside inventory, enable a compatible dependency in the launcher";
+                    continue;
+                }
                 Dependencies deps=dependencies(v);
                 List<Need> required=deps.required(), incompatible=deps.incompatible();
                 // Only discard this candidate. Never mark a project globally
@@ -116,7 +122,7 @@ class Resolver {
                         continue versions;
                     }
                 }
-                return new FileSpec(id,v.str("id"),f.str("filename"),f.str("url"),hash,required,incompatible);
+                return new FileSpec(id,v.str("id"),name,f.str("url"),hash,required,incompatible);
             }
         }
         throw skip("No verified unambiguous JAR for "+game+" / "+loader+(pin.isEmpty()?"":" pinned "+pin)+unavailable);

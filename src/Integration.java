@@ -17,8 +17,9 @@ class Integration extends Installer{
                 System.out.println(arg+" verified "+app.files.size()+" skipped "+app.failed.size());
                 app.failed.forEach((id,s)->System.out.println("SKIP "+id+" "+s));
                 if(fps){
-                    for(String id:List.of("AANobbMI","Bh37bMuy","PtjYWJkn"))
-                        if(!app.files.containsKey(id))throw new AssertionError("Missing "+id);
+                    for(String id:app.files.keySet())
+                        if(inventory().stream().noneMatch(m->id(m).equals(id)))
+                            throw new AssertionError("Unexpected download "+id);
                 }
                 app.install();
                 for(var f:app.files.values()){

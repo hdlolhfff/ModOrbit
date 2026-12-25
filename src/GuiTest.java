@@ -23,7 +23,7 @@ class GuiTest {
                 SwingUtilities.invokeAndWait(()->busy[0]=app.busy);
             }
             SwingUtilities.invokeAndWait(()->{
-                if(app.plan==null||!app.install.isEnabled()||!app.plan.files.containsKey("AANobbMI"))
+                if(app.plan==null||!app.install.isEnabled()||app.plan.files.containsKey("AANobbMI"))
                     throw new AssertionError(app.output.getText());
                 System.out.println("GUI All / Fabric 1.20 passed, ready "+app.plan.files.size()+" skipped "+app.plan.failed.size());
             });
