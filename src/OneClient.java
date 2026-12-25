@@ -21,9 +21,14 @@ final class OneClient {
         """;
 
     static Path config() {
-        String roaming = System.getenv("APPDATA");
-        return roaming == null || !System.getProperty("os.name").startsWith("Windows")
-            ? null : Path.of(roaming, "Polyfrost", "OneClient");
+        return config(System.getProperty("os.name"), Path.of(System.getProperty("user.home")), System.getenv("APPDATA"));
+    }
+
+    static Path config(String os, Path home, String roaming) {
+        if (os.startsWith("Mac")) return home.resolve("Library/Application Support/Polyfrost/OneClient");
+        if (!os.startsWith("Windows")) return null;
+        Path base = roaming == null || roaming.isBlank() ? home.resolve("AppData/Roaming") : Path.of(roaming);
+        return base.resolve("Polyfrost/OneClient");
     }
 
     static Path defaultData() throws IOException {

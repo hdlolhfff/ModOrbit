@@ -198,6 +198,26 @@ class Tests extends Installer{
             check(Target.isSupportedGame("26.4.1")&&!Target.isSupportedGame("1.8.9"),"supported releases");
             Target target=Target.open(Path.of("fixtures/gui-1.20"));
             check(target.game().equals("1.20")&&target.loader().equals("fabric")&&target.javaVersion().equals("17.0.10"),"Prism");
+            Path home=base.toRealPath();
+            check(OneClient.config("Mac OS X",home,"ignore").equals(home.resolve("Library/Application Support/Polyfrost/OneClient")),"macOS OneClient");
+            check(OneClient.config("Windows 11",home,home.resolve("roaming").toString()).equals(home.resolve("roaming/Polyfrost/OneClient")),"Windows APPDATA");
+            check(OneClient.config("Windows 10",home,null).equals(home.resolve("AppData/Roaming/Polyfrost/OneClient")),"Windows fallback");
+            for(String sep:List.of("\n","\r\n")){
+                Path folder=Files.createTempDirectory(home,"options");
+                Path options=folder.resolve("options.txt");
+                String content=String.join(sep,"version:5141","maxFps:100","key_jump:key.keyboard.space","soundDevice:Default","preferDXGIPresent:false","macFullscreenMenuVisibility:true","custom:a:b","");
+                Files.writeString(options,content);
+                check(GameOptions.destination(Target.open(folder)).equals(options),"standalone options");
+                var editor=GameOptions.open(options);
+                var imported=editor.merge("version:1\nmaxFps:144\npreferDXGIPresent:true\nmacFullscreenMenuVisibility:false\nsoundDevice:Other\nmissing:1",true);
+                check(imported.contents().equals(content.replace("maxFps:100","maxFps:144")),"preserve device, version and newline");
+                var manual=editor.merge(imported.contents().replace("custom:a:b","custom:a:c"),false);
+                blocked(()->editor.merge("oops",false),"invalid format");
+                blocked(()->editor.merge(content.replace("5141","1"),false),"version protected");
+                Path backup=editor.save(manual);
+                check(Files.readString(backup).equals(content)&&Files.readString(options).equals(manual.contents()),"save and backup");
+                blocked(()->editor.save(imported),"stale options");
+            }
             UpdateTests.run(base);
             System.out.println("PASS "+checks+" checks");
         }finally{

@@ -7,6 +7,7 @@ fixtures/gui-1.20/minecraft/mods/keep.txt
 fixtures/gui-1.20/mmc-pack.json
 fixtures/oneclient-update/setup.py
 inventory.json
+src/GameOptions.java
 src/GuiTest.java
 src/Hotbar.java
 src/Installer.java
@@ -16,6 +17,7 @@ src/Live.java
 src/ModOrbit.java
 src/ModUpdates.java
 src/OneClient.java
+src/OptionsEditor.java
 src/Resolver.java
 src/SlugTest.java
 src/Target.java

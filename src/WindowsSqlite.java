@@ -6,12 +6,18 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import static java.lang.foreign.ValueLayout.*;
 
-// Windows provides SQLite. Use a fixed read-only query and never open launcher data for writing.
+// Windows and macOS provide SQLite. Use a fixed read-only query and never open launcher data for writing.
 final class WindowsSqlite {
     private final SymbolLookup symbols;
     private final Linker linker = Linker.nativeLinker();
 
     private WindowsSqlite(Arena arena) {
+        String os = System.getProperty("os.name");
+        if (os.startsWith("Mac")) {
+            symbols = SymbolLookup.libraryLookup("/usr/lib/libsqlite3.dylib", arena);
+            return;
+        }
+        if (!os.startsWith("Windows")) throw new UnsupportedOperationException("OneClient discovery requires macOS or Windows.");
         Path dll = Path.of(System.getenv("SystemRoot"), "System32", "winsqlite3.dll");
         symbols = SymbolLookup.libraryLookup(dll, arena);
     }
@@ -46,7 +52,7 @@ final class WindowsSqlite {
                 if (!db.equals(MemorySegment.NULL)) sqlite.command("close", ADDRESS).invoke(db);
             }
         } catch (RuntimeException | LinkageError ex) {
-            throw new IOException("Windows SQLite is unavailable: " + ex.getMessage(), ex);
+            throw new IOException("System SQLite is unavailable: " + ex.getMessage(), ex);
         } catch (Throwable ex) {
             if (ex instanceof IOException io) throw io;
             if (ex instanceof Error error) throw error;

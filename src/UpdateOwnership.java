@@ -42,7 +42,7 @@ record UpdateOwnership(String linkedPackHash, boolean takesBundles, Map<String,L
             readPackWants(target.root().resolve(".oneclient/modpacks.json")));
     }
 
-    private static Path sharedDir(Target target)throws IOException{
+    static Path sharedDir(Target target)throws IOException{
         Path marker=target.root().resolve(".shared_group");
         if(Files.notExists(marker,NOFOLLOW_LINKS))return target.oneClientData().resolve(".minecraft");
         if(!Files.isRegularFile(marker,NOFOLLOW_LINKS)||Files.size(marker)>4096)

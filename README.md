@@ -11,9 +11,15 @@ Extract the x64 ZIP and run `ModOrbit\ModOrbit.exe`. Keep its folder together. T
 3. Select **FPS**, **PvP**, **QoL** or **All**, then use **Preview & verify**. Review the destination, ready files and skips. ModOrbit stages candidate JARs in temporary storage. Only a confirmed **Install** writes JARs.
 4. If the cluster, settings or files changed, refresh and preview again. Existing files are preserved. An identical verified active JAR can satisfy a dependency. Disabled JARs remain inactive.
 
+## Main options
+
+Close Minecraft and choose **Main options…**. Without a selection this opens OneClient’s main `.minecraft/options.txt`. With a target selected, choose the main file or the instance’s settings. Shared OneClient clusters use the default or named shared game folder. Dedicated clusters, Prism and standalone targets use their own game folder. Launch the game once if its options file does not exist yet.
+
+Search and edit values after the first colon or use **Import options…** to merge matching keys from another options file. Imports preserve the local version, display overrides, graphics backend, audio device and platform-specific preferences. Review the destination and changes before saving. ModOrbit keeps a sibling `options-<id>.bak` and refuses to replace a changed or redirected file. Values are plain Minecraft text and are not validated against each game version.
+
 ## OneClient
 
-On Windows, ModOrbit looks for `%APPDATA%\Polyfrost\OneClient` and honors the configured data directory. It reads OneClient’s SQLite database in immutable mode and validates the cached Fabric launch profile. The database provides the registered folder, exact game version, loader and pinned build. Cluster display names and exported `.instance.json` files may differ from active settings.
+ModOrbit uses system SQLite and automatically detects `~/Library/Application Support/Polyfrost/OneClient` on macOS or `%APPDATA%\Polyfrost\OneClient` on Windows. It honors the configured data directory. It reads OneClient’s SQLite database in immutable mode and validates the cached Fabric launch profile. The database provides the registered folder, exact game version, loader and pinned build. Cluster display names and exported `.instance.json` files may differ from active settings.
 
 Fabric Loader 0.15 or newer lets OneClient use `clusters\<registered folder>\mods`, including clusters with shared game directories. The Mods field shows that destination before preview. ModOrbit blocks overridden or redirected mods locations and older managed layouts. If the database has pending journal data, close OneClient before refreshing. [OneClient launch logic](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/launch.rs) · [Fabric mods folder rules](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/fabric.rs)
 

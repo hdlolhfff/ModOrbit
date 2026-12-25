@@ -17,6 +17,7 @@ public class ModOrbit extends JFrame {
     JTextArea output=new JTextArea(17,70);
     JButton browse=new JButton("Browse…"),preview=new JButton("Preview & verify"),install=new JButton("Install"),bars=new JButton("Import hotbar…"),catalog=new JButton("Inventory"),refresh=new JButton("Refresh");
     JButton checkUpdates=new JButton("Check for updates"),applyUpdates=new JButton("Apply updates");
+    JButton options=new JButton("Main options…");
     JButton reviewManaged=new JButton("Review OneClient-managed mods");
     JLabel status=new JLabel("Choose a target and one or more groups");
     JTextField destination=new JTextField(65);
@@ -40,7 +41,7 @@ public class ModOrbit extends JFrame {
         controls.setLayout(new BoxLayout(controls,BoxLayout.Y_AXIS));
         JLabel brand=new JLabel("  ◉   MODORBIT");
         brand.setFont(new Font("SansSerif",Font.BOLD,19));brand.setForeground(green);
-        var heading=row(brand,new JLabel("    /    Fabric  •  Java Edition                                 "),catalog,bars);
+        var heading=row(brand,new JLabel("    /    Fabric  •  Java Edition            "),catalog,options,bars);
         heading.setBorder(new MatteBorder(0,0,2,0,green));
         targets.setPreferredSize(new Dimension(590,30));
         row(new JLabel("Target"),targets,browse,refresh);
@@ -79,6 +80,20 @@ public class ModOrbit extends JFrame {
                 }
                 targets.setSelectedItem(found.size()==1?found.getFirst():null);
             }catch(Exception ex){error(ex);}
+        });
+        options.addActionListener(e->{
+            try{
+                Target target=(Target)targets.getSelectedItem();
+                if(target!=null&&OneClient.config()!=null){
+                    Object[] choices={"Selected instance","OneClient main","Cancel"};
+                    int choice=JOptionPane.showOptionDialog(this,"Which settings do you want to edit?",
+                        "Minecraft options",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,choices,choices[0]);
+                    if(choice<0||choice==2)return;
+                    if(choice==1)target=null;
+                }
+                OptionsEditor.show(this,target);
+            }
+            catch(Exception ex){error(ex);}
         });
         catalog.addActionListener(e->{try{discard();inventory();}catch(Exception ex){error(ex);}});
         bars.addActionListener(e->hotbar());
