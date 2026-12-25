@@ -164,7 +164,7 @@ public class ModOrbit extends JFrame {
     void inventory()throws Exception{
         var entries=Resolver.inventory();
         output.setText("INVENTORY   /   "+entries.size()+" entries\n\n"+
-            "All includes FPS, PvP and QoL. Enable OneClient dependencies first. Only inventory mods are downloaded.\n\n");
+            "All includes FPS, PvP and QoL. Preview checks all 168 mods and their required dependencies.\n\n");
         for(Json m:entries)output.append(String.format("%-7s %-27s %s%n",m.str("category"),m.str("name"),m.str("version")));
         output.setCaretPosition(0);
     }

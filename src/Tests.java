@@ -176,23 +176,20 @@ class Tests extends Installer{
                 }
             }
             var ids=inventory().stream().map(Resolver::id).toList();
-            check(new HashSet<>(ids).size()==31&&ids.containsAll(List.of("OhduvhIc","rIC2XJV4","bEpr0Arc"))
-                &&Collections.disjoint(ids,List.of("AANobbMI","P7dR8mSH","EsAfCjCV")),"independent imports only");
-            Path isolated=Files.createDirectory(base.resolve("catalog"));
-            Path active=Files.createDirectory(isolated.resolve("mods"));
-            byte[] api=jar("fabric-api","");
-            String hash=digest(api,128);
-            Files.write(active.resolve("api.jar.disabled"),api);
-            try(var t=new Installer(isolated,"1.20","fabric",s->{})){
-                check(t.candidateName("P7dR8mSH","api.jar",hash)==null,"disabled bundle dependency");
-                blocked(()->t.download(new FileSpec("P7dR8mSH","v","api.jar","",hash,List.of(),List.of())),"no bundle download");
+            check(new HashSet<>(ids).size()==168&&ids.containsAll(List.of("OhduvhIc","rIC2XJV4","bEpr0Arc",
+                "AANobbMI","P7dR8mSH","EsAfCjCV","autotext","bettercloaks")),"both package folders");
+            var releaseResolver=new Resolver("26.4.1","fabric");
+            for(String id:RELEASES.keySet()){
+                var spec=releaseResolver.resolve(id,"");
+                check(spec.url().startsWith(RELEASES.get(id))&&spec.hash().length()==128,"verified GitHub release");
+                check(new Resolver("1.21.11","fabric").resolve(id,"").name().endsWith("+1.21.11.jar"),"1.21.11 release");
+                blocked(()->new Resolver("1.20.1","fabric").resolve(id,""),"other game");
             }
-            Files.write(active.resolve("renamed.jar"),api);
-            try(var t=new Installer(isolated,"1.20","fabric",s->{})){
-                check("renamed.jar".equals(t.candidateName("P7dR8mSH","api.jar",hash)),"reuse active bundle by hash");
-                check(t.candidateName("P7dR8mSH","api.jar","a".repeat(128))==null,"wrong bundle hash");
-            }
-            check(inventory().size()==31&&inventory().stream().allMatch(m->CATEGORIES.contains(m.str("category"))&&!m.str("filename").endsWith(".disabled")),"inventory");
+            var item=inventory().stream().filter(e->!e.str("bundleVersion").isBlank()).findFirst().orElseThrow();
+            check(releaseResolver.bundled(item,item.str("bundleVersion"),item.str("sha512"))
+                &&!releaseResolver.bundled(item,item.str("bundleVersion"),"bad")
+                &&!new Resolver("26.4.2","fabric").bundled(item,item.str("bundleVersion"),item.str("sha512")),"exact bundle only");
+            check(inventory().size()==168&&inventory().stream().allMatch(m->CATEGORIES.contains(m.str("category"))&&!m.str("filename").endsWith(".disabled")),"inventory");
             check(Json.parse("\uFEFF{\"id\":\"sample\"}").str("id").equals("sample"),"UTF-8 BOM");
             check(OneClient.usesClusterMods("0.15.0")&&!OneClient.usesClusterMods("0.9.0"),"OneClient mods layout");
             check(Target.isSupportedGame("26.4.1")&&!Target.isSupportedGame("1.8.9"),"supported releases");

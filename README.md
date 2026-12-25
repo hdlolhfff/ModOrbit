@@ -49,11 +49,9 @@ ModOrbit keeps imported, linked, and bundled ownership with OneClient. The nativ
 
 ## Catalog and validation
 
-The bundled inventory is a snapshot of 31 independently imported mods across FPS, PvP and QoL. It excludes OneClient bundles, including AutoText and BetterCloaks. All selects the entire snapshot. Preview resolves compatible releases from Modrinth for the chosen game version. It does not copy cached files or rescan the package cache.
+The inventory is a snapshot of all 168 JARs in the OneClient package cache, with 33 from `local` and 135 from `modrinth`. **All** checks all three categories regardless of OneClient ownership. Required dependencies can cross categories. The installer preserves existing files. The separate update tool still leaves replacement of launcher-owned JARs to OneClient.
 
-Only inventory projects can be downloaded during installation, including dependencies across groups. On every launcher, dependencies outside the inventory (such as Sodium or Fabric API) must already be active and match a compatible release by SHA-512. If a requirement is missing, enable it through the launcher and preview again. The separate update checker still covers independently installed mods outside the inventory.
-
-Preview checks Mojang release metadata and exact Modrinth game and loader tags. It verifies candidate JARs with SHA-512 and checks Fabric manifests, including nested client JARs, dependency versions, conflicts, and active files in the destination. It conservatively skips unresolved candidates. Minecraft startup remains the final compatibility check.
+Preview checks Mojang release metadata and resolves 166 projects on Modrinth. For Fabric 26.4.1, a release without the exact game tag can also be evaluated if its Modrinth version ID and SHA-512 match the OneClient 26.4.1 bundle. Auto Text and Better Cloaks use the exact GitHub releases and SHA-512 hashes from the matching Fabric bundles for 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1. It verifies candidate JARs with SHA-512 and checks Fabric manifests, including nested client JARs, dependency versions, conflicts, and active files in the destination. It conservatively skips unresolved candidates. Minecraft startup remains the final compatibility check.
 
 Mojang and Modrinth lookups require network access. Downloads are limited to 128 MiB per JAR. Installation uses create-only hard links, so the destination filesystem must support them.
 
