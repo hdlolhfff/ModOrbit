@@ -1,17 +1,17 @@
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
-import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
-import static java.nio.file.StandardCopyOption.*;
+import java.util.function.Predicate;
 
-record GameOptions(Path path, String original) {
+record GameOptions(Path path,String original,PinnedDirectory.Id parent,PinnedDirectory.Stamp stamp) {
+    public String toString(){return path.toString();}
     static Path destination(Target target) throws IOException {
         Path dir;
         if (target == null) {
             Path data=OneClient.defaultData();
             if(data==null || !OneClient.isData(data))
                 throw new IOException("Select an instance or locate OneClient with Browse.");
-            dir=data.toRealPath().resolve(".minecraft");
+            dir=data.resolve(".minecraft");
         } else {
             target.revalidate();
             dir=target.hotbarRoot()!=null ? target.hotbarRoot() : UpdateOwnership.sharedDir(target);
@@ -21,71 +21,73 @@ record GameOptions(Path path, String original) {
     }
 
     static String read(Path file)throws IOException{
-        if(!Files.isRegularFile(file,NOFOLLOW_LINKS)||!file.toRealPath().equals(file.toAbsolutePath().normalize()))
-            throw new IOException("Expected an existing, unlinked options file. Launch and close Minecraft first.\n"+file);
-        if(Files.size(file)>2*1024*1024)throw new IOException("Options file is too large.");
-        return Files.readString(file);
-    }
-
-    static GameOptions open(Path file)throws IOException{
-        String data=read(file);
-        if(!values(data).containsKey("version"))throw new IOException("Missing Minecraft options version.");
-        return new GameOptions(file,data);
-    }
-
-    static Map<String,String> values(String text)throws IOException{
-        Map<String,String> result=new LinkedHashMap<>();
-        for(String line:text.lines().toList()){
-            if(line.isBlank())continue;
-            int colon=line.indexOf(':');
-            if(colon<=0||line.indexOf('\0')>=0)throw new IOException("Expected one setting per line in key:value format.");
-            result.put(line.substring(0,colon),line.substring(colon+1));
+        Path p=file.toAbsolutePath();
+        try(var d=new PinnedDirectory(p.getParent())){
+            String leaf=p.getFileName().toString();
+            return SettingsWrite.contents(d,leaf,d.find(leaf));
         }
-        return result;
     }
-
-    // Imports leave display, audio, backend and OS-specific preferences on this machine.
-    static final Set<String> local=Set.of("version","soundDevice","fullscreenResolution","overrideWidth",
-        "overrideHeight","preferredGraphicsBackend","preferDXGIPresent","macFullscreenMenuVisibility",
-        "exclusiveFullscreen","rawMouseInput");
-    record Change(String contents,String summary){}
+    static GameOptions open(Path file)throws IOException{
+        Path p=file.toAbsolutePath();
+        if(!p.getFileName().toString().equals("options.txt"))throw new IOException("Expected options.txt");
+        try(var d=new PinnedDirectory(p.getParent())){
+            var stamp=d.find("options.txt");
+            var data=SettingsWrite.contents(d,"options.txt",stamp);
+            if(parse(data).values.getOrDefault("version","").isBlank())throw new IOException("Missing Minecraft options version.");
+            return new GameOptions(p,data,d.id,stamp);
+        }
+    }
+    private static PreferenceDocument parse(String text)throws IOException{
+        try{return PreferenceDocument.options(text);}
+        catch(IllegalArgumentException bad){throw new IOException("Malformed or conflicting duplicate options",bad);}
+    }
+    // Manual editor conveniences only. The cross-version comparison table is never consulted.
+    private static final Map<String,Predicate<String>> IMPORT=Map.of(
+        "maxFps",SettingsRules.number(10,260,true),
+        "renderDistance",SettingsRules.number(2,32,true),
+        "simulationDistance",SettingsRules.number(2,32,true),
+        "enableVsync",SettingsRules.BOOL,
+        "entityShadows",SettingsRules.BOOL,
+        "showSubtitles",SettingsRules.BOOL);
+    record Change(String contents,String summary,int omitted){
+        public String toString(){return "Reviewed editor change";}
+    }
     Change merge(String edited,boolean importing)throws IOException{
-        var before=values(original);
-        var input=values(edited);
+        return mergeInto(original,edited,importing);
+    }
+    Change mergeInto(String base,String edited,boolean importing)throws IOException{
+        var document=parse(base);
+        var before=document.values;
+        var input=parse(edited).values;
         if(!importing&&!before.keySet().equals(input.keySet()))
             throw new IOException("Edit values only. Keep all existing setting names.");
         if(!importing&&!Objects.equals(before.get("version"),input.get("version")))
             throw new IOException("Keep the current Minecraft options version.");
-        String sep=original.contains("\r\n")?"\r\n":"\n";
-        StringJoiner result=new StringJoiner(sep);
-        StringBuilder summary=new StringBuilder();
-        for(String line:original.lines().toList()){
-            int colon=line.indexOf(':');
-            if(colon>0){
-                String key=line.substring(0,colon);
-                String value=input.get(key);
-                if(value!=null&&(!importing||!local.contains(key))&&!before.get(key).equals(value)){
-                    if(!line.substring(colon+1).equals(value))
-                        summary.append(key).append("   ").append(line.substring(colon+1)).append("  →  ").append(value).append('\n');
-                    line=key+":"+value;
-                }
+        if(importing&&!Objects.equals(before.get("version"),input.get("version")))
+            throw new IOException("Import requires the same options version. Cross-version import is unavailable.");
+        int omitted=0;
+        if(importing)for(String key:input.keySet())if(!before.containsKey(key))omitted++;
+        var edits=new LinkedHashMap<String,String>();
+        var summary=new StringBuilder();
+        for(var key:before.keySet()){
+            String value=input.get(key);
+            if(value==null||value.equals(before.get(key)))continue;
+            if(importing){
+                var valid=IMPORT.get(key);
+                if(valid==null||!valid.test(value)||!valid.test(before.get(key))){omitted++;continue;}
             }
-            result.add(line);
+            edits.put(key,value);
+            summary.append(SettingsIdentity.display(key)).append("   ").append(SettingsIdentity.display(before.get(key)))
+                .append("  →  ").append(SettingsIdentity.display(value)).append('\n');
         }
-        String content=result.toString()+(original.endsWith("\n")?sep:"");
-        return new Change(content,summary.toString());
+        return new Change(document.edit(edits),summary.toString(),omitted);
     }
-
-    Path save(Change change)throws IOException{
-        if(!original.equals(read(path)))throw new IOException("Options changed. Reopen the editor.");
-        Path temp=Files.createTempFile(path.getParent(),".modorbit-",".tmp");
-        try{
-            Files.writeString(temp,change.contents());
-            Path backup=path.resolveSibling("options-"+UUID.randomUUID()+".bak");
-            Files.writeString(backup,original,StandardOpenOption.CREATE_NEW);
-            if(!original.equals(read(path)))throw new IOException("Options changed. Reopen the editor.");
-            Files.move(temp,path,ATOMIC_MOVE,REPLACE_EXISTING);
-            return backup;
-        }finally{Files.deleteIfExists(temp);}
+    Path save(Change change)throws IOException{return save(change,SettingsInventory::closed);}
+    Path save(Change change,SettingsCopy.Guard guard)throws IOException{
+        var verified=merge(change.contents(),false);
+        if(verified.summary().isEmpty()||!verified.contents().equals(change.contents()))
+            throw new IOException("No valid settings change");
+        var edit=new SettingsWrite.Edit(path.getParent(),parent,"options.txt",parent,stamp,original,verified.contents());
+        return SettingsWrite.apply(List.of(edit),(installed,archives)->guard.check(),(phase,index)->{}).backups().getFirst();
     }
 }

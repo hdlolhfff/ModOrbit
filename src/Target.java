@@ -5,9 +5,8 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 record Target(Path root, String name, String game, String loader, String build, String javaVersion,
               Path mods, Path hotbarRoot, Path oneClientData, String clusterId, String issue, String installIssue) {
-    public String toString(){
-        String source = oneClientData == null ? "" : "OneClient  /  ";
-        return source + name + "    ·    " + game + " " + loader + (issue.isBlank() ? "" : "  (unavailable)");
+    @Override public String toString(){
+        return name.isBlank() ? root.getFileName().toString() : name;
     }
 
     static boolean isSupportedGame(String game) {

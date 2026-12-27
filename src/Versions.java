@@ -2,6 +2,7 @@ import java.util.*;
 import java.util.regex.*;
 
 record Versions(List<Integer> nums,String pre) implements Comparable<Versions>{
+    private static final Pattern TERM=Pattern.compile("(>=|<=|>|<|=|~|\\^)?(.+?)((?:\\.[xX*])*)");
     static Versions parse(String raw){
         String[] parts=raw.split("\\+",2)[0].split("-",2);
         if(!parts[0].matches("[0-9]+(\\.[0-9]+)*"))throw new IllegalArgumentException(raw);
@@ -34,7 +35,7 @@ record Versions(List<Integer> nums,String pre) implements Comparable<Versions>{
         }
         for(String term:rule.toString().trim().split("\\s+")){
             if(term.equals("*")||!version.isBlank()&&term.equals(version))continue;
-            Matcher m=Pattern.compile("(>=|<=|>|<|=|~|\\^)?(.+?)((?:\\.[xX*])*)").matcher(term);
+            Matcher m=TERM.matcher(term);
             if(!m.matches())throw new IllegalArgumentException(term);
             Versions a=parse(version),b=parse(m.group(2));
             int cmp=a.compareTo(b);

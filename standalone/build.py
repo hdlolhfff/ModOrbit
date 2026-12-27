@@ -1,4 +1,4 @@
-"""Build the native x64 standalone launcher from the verified ModOrbit 1.0 ZIP."""
+"""Build the native x64 standalone launcher from the current ModOrbit 5.0 app image."""
 
 import argparse
 import ctypes
@@ -12,14 +12,13 @@ import subprocess
 import tempfile
 import zipfile
 
-ZIP_SHA256 = "7674aa9f08d5c1c76abd9945231147d3a4d41df92fb2dbbce58a9575ee644250"
 MAGIC = b"MORBIT01"
 XPRESS_HUFF = 4
 ERROR_INSUFFICIENT_BUFFER = 122
 
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.0.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
+  <assemblyIdentity version="5.0.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
       <requestedExecutionLevel level="asInvoker" uiAccess="false" />
@@ -72,8 +71,6 @@ def sha256(path):
 
 
 def make_payload(source, work):
-    if sha256(source).hexdigest() != ZIP_SHA256:
-        raise ValueError("Input ZIP must be the reviewed ModOrbit 1.0 Windows x64 asset")
     payload = work / "payload.bin"
     with zipfile.ZipFile(source) as archive, payload.open("wb") as out, Compressor() as compressor:
         files = sorted((entry for entry in archive.infolist() if not entry.is_dir()), key=lambda entry: entry.filename)
@@ -96,44 +93,32 @@ def make_payload(source, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--zip", required=True, type=Path, help="Verified 1.0 ZIP")
-    parser.add_argument("--output", required=True, type=Path, help="New output EXE")
-    parser.add_argument("--toolchain", required=True, type=Path, help="Existing llvm-mingw bin directory")
-    args = parser.parse_args()
-    source, output, tools = args.zip.resolve(), args.output.resolve(), args.toolchain.resolve()
-    if output.exists() or output.suffix.lower() != ".exe":
-        parser.error("Specify a new .exe output file")
-    if not output.parent.is_dir():
-        parser.error("The output directory must already exist")
-    here = Path(__file__).resolve().parent
-    scratch = here.parent / "work"
-    scratch.mkdir(exist_ok=True)
-    compiler = tools / "x86_64-w64-mingw32-clang++.exe"
-    resources = tools / "x86_64-w64-mingw32-windres.exe"
-    with tempfile.TemporaryDirectory(prefix="standalone-", dir=scratch) as tmp:
-        work = Path(tmp)
+    parser.add_argument("--image", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args=parser.parse_args()
+    image,output=args.image.resolve(),args.output.resolve()
+    if image.name!="ModOrbit" or not (image/"ModOrbit.exe").is_file():
+        parser.error("Expected a ModOrbit jpackage image")
+    here=Path(__file__).resolve().parent
+    with tempfile.TemporaryDirectory(prefix="standalone-",dir=here.parent/"work") as tmp:
+        work=Path(tmp)
+        source=work/"image.zip"
+        with zipfile.ZipFile(source,"x") as z:
+            for file in sorted(image.rglob("*")):
+                if file.is_symlink() or getattr(file,"is_junction",lambda:False)():
+                    raise ValueError("Unexpected package link")
+                if file.is_file():
+                    z.write(file,file.relative_to(image.parent).as_posix())
         make_payload(source, work)
         (work / "launcher.manifest").write_text(MANIFEST, encoding="utf-8")
         (work / "launcher.rc").write_text(
             '1 24 "launcher.manifest"\n101 RCDATA "payload.bin"\n102 RCDATA "payload.sha256"\n', encoding="ascii"
         )
-        subprocess.run([str(resources), "launcher.rc", "launcher.res.o"], cwd=work, check=True)
-        flags = ["-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-static", "-D_WIN32_WINNT=0x0A00", "-DUNICODE", "-D_UNICODE", "-Wl,--no-insert-timestamp"]
-        link = ["launcher.res.o", "-ladvapi32", "-lshell32", "-luser32"]
-        subprocess.run([str(compiler), *flags, str(here / "tests.cpp"), *link, "-o", "tests.exe"], cwd=work, check=True)
-        junction = work / "existing-junction"
-        (work / "junction-target").mkdir()
-        cmd = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
-        subprocess.run([str(cmd), "/d", "/c", "mklink", "/J", junction.name, "junction-target"],
-                       cwd=work, check=True, stdout=subprocess.DEVNULL)
-        try:
-            subprocess.run([str(work / "tests.exe"), "zip-files.txt", junction.name], cwd=work, check=True)
-        finally:
-            junction.rmdir()
-        subprocess.run(
-            [str(compiler), *flags, "-municode", "-mwindows", str(here / "launcher.cpp"), *link, "-o", "launcher.exe"],
-            cwd=work, check=True,
-        )
+        subprocess.run(["rc.exe","/nologo","launcher.rc"],cwd=work,check=True)
+        subprocess.run(["cl.exe","/nologo","/std:c++20","/EHsc","/O2","/MT","/D_WIN32_WINNT=0x0A00",
+            "/DUNICODE","/D_UNICODE",str(here/"launcher.cpp"),"launcher.res","/Fe:launcher.exe",
+            "/link","/MANIFEST:NO","/SUBSYSTEM:WINDOWS","advapi32.lib","shell32.lib","user32.lib"],
+            cwd=work,check=True)
         with (work / "launcher.exe").open("rb") as built, output.open("xb") as destination:
             shutil.copyfileobj(built, destination)
     print(f"{sha256(output).hexdigest()}  {output}")

@@ -3,7 +3,8 @@ import java.util.zip.GZIPInputStream;
 
 class Hotbar {
     static void verify(byte[] data,String target)throws IOException{
-        if(!"1.21.11".equals(target))throw new IOException("Hotbar requires Minecraft 1.21.11 (DataVersion 4671)");
+        int targetVersion=PresetVersions.id(target);
+        if(targetVersion<0)throw new IOException("Unsupported hotbar version");
         var bytes=new ByteArrayInputStream(data);
         try(var in=new DataInputStream(new BufferedInputStream(data.length>0&&data[0]==31?new GZIPInputStream(bytes):bytes))){
             if(in.readUnsignedByte()!=10)throw new IOException("Expected NBT compound");
@@ -15,7 +16,8 @@ class Hotbar {
                     version=in.readInt();
                 }else skip(in,type,0);
             }
-            if(version!=4671)throw new IOException("Missing or incompatible DataVersion "+version);
+            if(version!=targetVersion)throw new IOException("Hotbar DataVersion "+version+" does not match "+target+" ("+targetVersion+")");
+            if(in.read()!=-1)throw new IOException("Trailing hotbar data");
         }
     }
     static void skip(DataInputStream in,int type,int depth)throws IOException{

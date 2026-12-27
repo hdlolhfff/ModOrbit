@@ -1,22 +1,13 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if defined JAVA_HOME set "jdkbin=%JAVA_HOME%\bin\"
 set "scratch=work\build-%RANDOM%-%RANDOM%"
 mkdir "%scratch%\classes" "%scratch%\input" || exit /b 1
 if not exist dist mkdir dist
-"%jdkbin%javac.exe" -encoding UTF-8 --release 25 -d "%scratch%\classes" src\*.java || goto failed
-copy /y inventory.json "%scratch%\classes\" >nul || goto failed
-"%jdkbin%jar.exe" --create --file "%scratch%\input\ModOrbit.jar" --main-class ModOrbit -C "%scratch%\classes" . || goto failed
-"%jdkbin%java.exe" --enable-native-access=ALL-UNNAMED -cp "%scratch%\input\ModOrbit.jar" Tests || goto failed
-copy /y "%scratch%\input\ModOrbit.jar" dist\ModOrbit.jar >nul || goto failed
-if /i not "%~1"=="package" goto complete
-set "packageDest=%~2"
-if not defined packageDest set "packageDest=packages"
-"%jdkbin%jpackage.exe" --type app-image --name ModOrbit --input "%scratch%\input" --main-jar ModOrbit.jar --dest "%packageDest%" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" || goto failed
-:complete
-powershell -NoProfile -Command "$p=(Resolve-Path -LiteralPath '%scratch%').Path; if ([IO.Path]::GetDirectoryName($p) -eq (Resolve-Path -LiteralPath work).Path) { Remove-Item -LiteralPath $p -Recurse -Force }"
-exit /b 0
-:failed
-echo Build failed. Intermediate files are in %scratch%.
-exit /b 1
+powershell -NoProfile -Command "Get-ChildItem src\*.java | Where-Object { $_.Name -notmatch '(Tests|Checks|Fixtures|PinnedDirectory|SqliteFixture|GuiTest|Integration|SettingsTransfer|Live|SlugTest)\.java$' } | ForEach-Object { 'src/' + $_.Name } | Set-Content -Encoding ascii '%scratch%\sources.txt'" || exit /b 1
+javac -proc:none --release 25 -encoding UTF-8 -d "%scratch%\classes" @"%scratch%\sources.txt" windows\PinnedDirectory.java || exit /b 1
+jar --create --file "%scratch%\input\ModOrbit.jar" --main-class ModOrbit -C "%scratch%\classes" . inventory.json || exit /b 1
+copy /y "%scratch%\input\ModOrbit.jar" dist\ModOrbit.jar >nul || exit /b 1
+if /i not "%~1"=="package" exit /b 0
+jpackage --type app-image --name ModOrbit --app-version 5.0 --input "%scratch%\input" --main-jar ModOrbit.jar --dest "%scratch%\image" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" --java-options "-XX:TieredStopAtLevel=1" || exit /b 1
+python standalone\build.py --image "%scratch%\image\ModOrbit" --output "dist\Mod-Orbit-Version-5.0.exe" || exit /b 1

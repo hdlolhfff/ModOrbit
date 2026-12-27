@@ -44,16 +44,27 @@ class Theme {
                 }else if(c instanceof JComboBox<?> box){
                     box.setUI(new BasicComboBoxUI(){
                         protected JButton createArrowButton(){return new BasicArrowButton(SwingConstants.SOUTH,card,edge,accent,card);}
+                        protected ComboPopup createPopup(){
+                            ComboPopup popup=super.createPopup();
+                            ToolTipManager.sharedInstance().registerComponent(popup.getList());
+                            return popup;
+                        }
                         public void paintCurrentValueBackground(Graphics g,Rectangle r,boolean focus){g.setColor(ink);g.fillRect(r.x,r.y,r.width,r.height);}
                     });
                     box.setFont(normal);box.setOpaque(true);box.setForeground(text);box.setBackground(ink);
                     box.setBorder(new LineBorder(edge));
                     box.setRenderer(new DefaultListCellRenderer(){
+                        { putClientProperty("html.disable",Boolean.TRUE); }
                         public Component getListCellRendererComponent(JList<?> list,Object v,int index,boolean selected,boolean focus){
                             super.getListCellRendererComponent(list,v,index,selected,focus);
                             setBorder(new EmptyBorder(4,7,4,7));setOpaque(true);
                             setBackground(selected?accent:ink);setForeground(selected?ink:text);
-                            if(v==null){setText("Select a OneClient cluster or browse…");setForeground(muted);}
+                            setToolTipText(null);
+                            if(v instanceof Target t){
+                                setToolTipText(t.root().toString()+(t.issue().isBlank()?"":" — "+t.issue()));
+                                if(!selected&&!t.issue().isBlank())setForeground(muted);
+                            }
+                            if(v==null){setText(app.targetPrompt);setForeground(muted);}
                             return this;
                         }
                     });

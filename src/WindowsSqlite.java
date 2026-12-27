@@ -2,7 +2,6 @@ import java.io.IOException;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import java.nio.file.*;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import static java.lang.foreign.ValueLayout.*;
 
@@ -11,7 +10,7 @@ final class WindowsSqlite {
     private final SymbolLookup symbols;
     private final Linker linker = Linker.nativeLinker();
 
-    private WindowsSqlite(Arena arena) {
+    WindowsSqlite(Arena arena) {
         String os = System.getProperty("os.name");
         if (os.startsWith("Mac")) {
             symbols = SymbolLookup.libraryLookup("/usr/lib/libsqlite3.dylib", arena);
@@ -22,32 +21,65 @@ final class WindowsSqlite {
         symbols = SymbolLookup.libraryLookup(dll, arena);
     }
 
-    private MethodHandle command(String name, MemoryLayout... arguments) {
+    MethodHandle command(String name, MemoryLayout... arguments) {
         return linker.downcallHandle(symbols.findOrThrow("sqlite3_" + name),
             FunctionDescriptor.of(JAVA_INT, arguments));
     }
 
     static List<List<String>> read(Path path, String query, int columns) throws IOException {
-        // An immutable SQLite connection will neither lock the DB nor create sidecars.
-        // It also skips WAL recovery, so refuse a database with outstanding journal data.
-        checkJournal(path);
-        var before = Files.readAttributes(path, BasicFileAttributes.class);
-        try (Arena arena = Arena.ofConfined()) {
-            var sqlite = new WindowsSqlite(arena);
-            var out = arena.allocate(ADDRESS);
-            String uri = path.toUri().toASCIIString() + "?mode=ro&immutable=1";
-            int opened = (int)sqlite.command("open_v2", ADDRESS, ADDRESS, JAVA_INT, ADDRESS)
-                .invoke(arena.allocateFrom(uri), out, 0x41, MemorySegment.NULL); // READONLY | URI
-            var db = out.get(ADDRESS, 0);
-            try {
-                if (opened != 0) throw new IOException("Cannot open OneClient database (SQLite " + opened + ")");
-                var result = sqlite.rows(arena, db, query, columns);
-                checkJournal(path);
-                var after = Files.readAttributes(path, BasicFileAttributes.class);
-                if (before.size() != after.size() || !before.lastModifiedTime().equals(after.lastModifiedTime()) ||
-                    !Objects.equals(before.fileKey(), after.fileKey()))
-                    throw new IOException("OneClient database changed during discovery. Refresh after it finishes saving.");
-                return result;
+        return read(path,query,columns,OneClientSnapshot::requireClosed);
+    }
+
+    static List<List<String>> read(Path path,String query,int columns,OneClientSnapshot.Guard guard) throws IOException {
+        return OneClientSnapshot.query(path.toAbsolutePath(),guard,bytes->immutable(bytes,query,columns));
+    }
+
+    // Discovery, previews and revalidation use read-only snapshots. Each attempt
+    // takes an independent, stability-checked image. Never open the live DB in SQLite.
+    static List<List<String>> preview(Path path,String query,int columns)throws IOException{
+        OneClientSnapshot.Guard active=()->{
+            if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
+        };
+        for(int attempt=0;;attempt++){
+            try{return OneClientSnapshot.current(path.toAbsolutePath(),active,bytes->immutable(bytes,query,columns));}
+            catch(java.io.InterruptedIOException cancelled){throw cancelled;}
+            catch(IOException failure){
+                if(attempt>=2)throw new IOException("OneClient snapshot unavailable after three attempts. "+
+                    failure.getMessage(),failure);
+                try{Thread.sleep(60L*(attempt+1));}
+                catch(InterruptedException interrupted){
+                    Thread.currentThread().interrupt();
+                    throw new java.io.InterruptedIOException();
+                }
+            }
+        }
+    }
+
+    private static List<List<String>> immutable(byte[] bytes,String query,int columns) throws IOException {
+        if(bytes.length<100||!((bytes[18]==1&&bytes[19]==1)||(bytes[18]==2&&bytes[19]==2)))
+            throw new IOException("Invalid SQLite image");
+        try(Arena arena=Arena.ofConfined()){
+            var sqlite=new WindowsSqlite(arena);
+            var out=arena.allocate(ADDRESS);
+            int opened=(int)sqlite.command("open_v2",ADDRESS,ADDRESS,JAVA_INT,ADDRESS)
+                .invoke(arena.allocateFrom(":memory:"),out,6,MemorySegment.NULL);
+            var db=out.get(ADDRESS,0);
+            try{
+                if(opened!=0)throw new IOException("Cannot open private SQLite connection");
+                var image=arena.allocateFrom(JAVA_BYTE,bytes);
+                // sqlite3_deserialize requires rollback format even after WAL replay.
+                image.set(JAVA_BYTE,18,(byte)1);
+                image.set(JAVA_BYTE,19,(byte)1);
+                int rc=(int)sqlite.command("deserialize",ADDRESS,ADDRESS,ADDRESS,JAVA_LONG,JAVA_LONG,JAVA_INT)
+                    .invoke(db,arena.allocateFrom("main"),image,image.byteSize(),image.byteSize(),4); // READONLY
+                if(rc!=0)throw new IOException("Cannot deserialize private SQLite image: "+rc);
+                sqlite.rows(arena,db,"PRAGMA temp_store=MEMORY",0);
+                sqlite.rows(arena,db,"PRAGMA query_only=ON",0);
+                try{
+                    if(!sqlite.rows(arena,db,"PRAGMA integrity_check(1)",1).equals(List.of(List.of("ok"))))
+                        throw new IOException("SQLite reported an inconsistent image");
+                }catch(IOException e){throw new IOException("OneClient snapshot failed SQLite integrity check",e);}
+                return sqlite.rows(arena,db,query,columns);
             } finally {
                 if (!db.equals(MemorySegment.NULL)) sqlite.command("close", ADDRESS).invoke(db);
             }
@@ -60,17 +92,7 @@ final class WindowsSqlite {
         }
     }
 
-    private static void checkJournal(Path path) throws IOException {
-        for (String suffix : List.of("-wal", "-journal")) {
-            Path file = path.resolveSibling(path.getFileName() + suffix);
-            try {
-                if (Files.size(file) > 0)
-                    throw new IOException("Close OneClient so its database can finish saving, then refresh.");
-            } catch (NoSuchFileException ignored) { }
-        }
-    }
-
-    private List<List<String>> rows(Arena arena, MemorySegment db, String query, int columns)
+    List<List<String>> rows(Arena arena, MemorySegment db, String query, int columns)
         throws Throwable {
         var out = arena.allocate(ADDRESS);
         int prepared = (int)command("prepare_v2", ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS)

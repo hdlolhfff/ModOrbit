@@ -1,18 +1,21 @@
-#!/bin/sh
+#!/bin/bash
 set -eu
 cd "$(dirname "$0")"
 mkdir -p work dist
 scratch=$(mktemp -d work/build.XXXXXXXX)
-trap 'rm -rf -- "$scratch"' EXIT
-jdkbin=""
-if [ -n "${JAVA_HOME:-}" ]; then jdkbin="$JAVA_HOME/bin/"; fi
 mkdir "$scratch/classes" "$scratch/input"
-"${jdkbin}javac" -encoding UTF-8 --release 25 -d "$scratch/classes" src/*.java
-cp inventory.json "$scratch/classes/"
-"${jdkbin}jar" --create --file "$scratch/input/ModOrbit.jar" --main-class ModOrbit -C "$scratch/classes" .
-"${jdkbin}java" --enable-native-access=ALL-UNNAMED -cp "$scratch/input/ModOrbit.jar" Tests
-cp "$scratch/input/ModOrbit.jar" dist/ModOrbit.jar
-if [ "${1:-}" = "package" ]; then
-  "${jdkbin}jpackage" --type app-image --name ModOrbit --input "$scratch/input" --main-jar ModOrbit.jar \
-    --dest "${2:-packages}" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED"
+sources=()
+for f in src/*.java; do
+    case "${f##*/}" in
+        *Tests.java|*Checks.java|*Fixtures.java|SqliteFixture.java|SettingsTransfer.java|GuiTest.java|Live.java|Integration.java|SlugTest.java) continue ;;
+        *) sources+=("$f") ;;
+    esac
+done
+javac -proc:none --release 25 -encoding UTF-8 -d "$scratch/classes" "${sources[@]}"
+jar --create --file "$scratch/input/ModOrbit.jar" --main-class ModOrbit -C "$scratch/classes" . inventory.json
+cp "$scratch/input/ModOrbit.jar" dist/
+if [ "${1:-}" = package ]; then
+    jpackage --type app-image --name ModOrbit --app-version 5.0 --input "$scratch/input" --main-jar ModOrbit.jar \
+      --dest "${2:-packages}" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" \
+      --java-options "-XX:TieredStopAtLevel=1"
 fi

@@ -7,7 +7,8 @@ class Integration extends Installer{
         for(String arg:args){
             boolean fps=arg.equals("FPS");
             String v=fps?"1.20":arg;
-            Path target=Files.createTempDirectory("orbit-live-");
+            Path target=Files.createTempDirectory("orbit-live-").toRealPath();
+            Files.createDirectory(target.resolve("mods"));
             try(var app=new Integration(target,v)){
                 app.cache=cache;app.verifyGame();
                 app.loaderVersion="0.20.1";app.javaVersion="25.0.1";

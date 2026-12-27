@@ -58,6 +58,10 @@ final class OneClient {
         return Files.isRegularFile(dir.resolve(DATABASE)) && Files.isDirectory(dir.resolve(CLUSTERS));
     }
 
+    static List<List<String>> registrationRows(Path data)throws IOException{
+        return WindowsSqlite.preview(data.resolve(DATABASE),QUERY,12);
+    }
+
     static List<Target> discover(Path data) throws IOException {
         data = data.toRealPath();
         if (!isData(data)) throw new IOException("Choose a OneClient data folder containing its database and clusters.");
@@ -73,7 +77,7 @@ final class OneClient {
         Path clusters = data.resolve(CLUSTERS);
         if (!clusters.toRealPath().equals(clusters)) throw new IOException("OneClient clusters folder is redirected.");
         List<Target> targets = new ArrayList<>();
-        for (var row : WindowsSqlite.read(data.resolve(DATABASE), QUERY, 12)) {
+        for (var row : WindowsSqlite.preview(data.resolve(DATABASE), QUERY, 12)) {
             Path folder;
             try {
                 folder = clusters.resolve(row.get(2));

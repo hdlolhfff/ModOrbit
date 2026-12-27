@@ -7,10 +7,21 @@ record UpdateOwnership(String linkedPackHash, boolean takesBundles, Map<String,L
                        Map<String,String> materialized, Map<String,Set<String>> overrideOwners, List<PackWant> packWants) {
     private static final Path OVERRIDE_LOCK=Path.of(".oneclient","bundle_overrides.json");
 
-    record Link(String hash, String bundle, String project, boolean enabled, boolean ambiguous) {}
+    record Link(String hash,String bundle,String project,boolean enabled,boolean ambiguous,Set<String> projects){
+        Link(String hash,String bundle,String project,boolean enabled,boolean ambiguous){
+            this(hash,bundle,project,enabled,ambiguous,enabled&&!project.isBlank()?Set.of(project):Set.of());
+        }
+        Link competing(Link next){
+            var possible=new TreeSet<>(projects);
+            possible.addAll(next.projects());
+            return new Link("","","",true,true,Set.copyOf(possible));
+        }
+    }
     record PackWant(String owner, String hash, String project) {}
 
-    static UpdateOwnership read(Target target)throws IOException{
+    static UpdateOwnership read(Target target)throws IOException{return load(target,false);}
+    static UpdateOwnership preview(Target target)throws IOException{return load(target,true);}
+    private static UpdateOwnership load(Target target,boolean preview)throws IOException{
         if(target.oneClientData()==null || !target.clusterId().matches("[0-9]+"))
             throw new IOException("Select a registered OneClient cluster.");
         String query="""
@@ -18,7 +29,8 @@ record UpdateOwnership(String linkedPackHash, boolean takesBundles, Map<String,L
             FROM clusters c LEFT JOIN cluster_artifacts a ON a.cluster_id=c.id
             WHERE c.id=%s ORDER BY a.cluster_file_name, a.hash
             """.formatted(target.clusterId());
-        var rows=WindowsSqlite.read(target.oneClientData().resolve(OneClient.DATABASE),query,8);
+        Path database=target.oneClientData().resolve(OneClient.DATABASE);
+        var rows=preview?WindowsSqlite.preview(database,query,8):WindowsSqlite.read(database,query,8);
         if(rows.isEmpty())throw new IOException("OneClient no longer lists this cluster.");
         var cluster=rows.getFirst();
         boolean isolated=!cluster.get(1).equals("0");
@@ -31,7 +43,7 @@ record UpdateOwnership(String linkedPackHash, boolean takesBundles, Map<String,L
             // Disabled history at the same name is expected after a previous update.
             var previous=links.get(file);
             if(previous==null||!previous.enabled())links.put(file,next);
-            else if(next.enabled())links.put(file,new Link("","","",true,true));
+            else if(next.enabled())links.put(file,previous.competing(next));
         }
         var materialized=materialized(target.root().resolve(".oneclient-mods.json"),target.clusterId());
         Map<String,Set<String>> owners=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -73,7 +85,7 @@ record UpdateOwnership(String linkedPackHash, boolean takesBundles, Map<String,L
         if(!Files.isRegularFile(path,NOFOLLOW_LINKS)||!path.toRealPath().equals(path)||Files.size(path)>8*1024*1024)
             throw new IOException("Cannot verify OneClient ownership file: "+path);
         try{
-            Json json=Json.parse(Files.readString(path));
+            Json json=Json.parse(Files.readString(path),true);
             if(!type.isInstance(json.value()))throw new IllegalArgumentException("Unexpected JSON shape");
             return json;
         }catch(RuntimeException ex){throw new IOException("Invalid OneClient ownership file: "+path,ex);}
@@ -151,6 +163,13 @@ record UpdateOwnership(String linkedPackHash, boolean takesBundles, Map<String,L
         return linkedPackHash.isBlank()?"":"Linked modpack cluster (ownership unconfirmed)";
     }
 
+    void checkObserved(String name,String actual)throws IOException{
+        var link=links.get(name);
+        String manifest=materialized.get(name);
+        if(manifest!=null&&!manifest.equalsIgnoreCase(actual)||
+           link!=null&&link.enabled()&&!link.ambiguous()&&!link.hash().equalsIgnoreCase(actual))
+            throw new IOException("Contradictory OneClient hash for "+name);
+    }
     String restriction(String file,Path original,String project)throws IOException{
         String managed=managedBy(file);
         if(managed.isEmpty()&&!packWants.isEmpty()){

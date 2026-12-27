@@ -6,6 +6,7 @@ class Live extends Resolver{
         for(String game:args){
             Live r=new Live(game);r.cache=cache;
             for(Json m:inventory())r.add(id(m),"");
+            r.settleSelections();
             r.prune();
             System.out.println(game+" resolved "+r.files.size()+" skipped "+r.failed.size());
             r.files.forEach((k,f)->System.out.println("READY "+k+" "+f.version()+" "+f.name()));

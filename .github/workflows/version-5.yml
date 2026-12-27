@@ -1,8 +1,8 @@
-name: ModOrbit 5.0 Windows and release
+name: ModOrbit 5.0 Windows standalone
 on:
   push:
-    branches: [main]
-    paths: ['release/5.0.json', '.github/workflows/version-5.yml', 'windows/**', 'standalone/build.py', 'build.cmd']
+    branches: [main, release/modorbit-5.0]
+    paths: ['src/**', 'inventory.json', '.github/workflows/version-5.yml', 'windows/**', 'standalone/build.py', 'build.cmd']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,28 +28,3 @@ jobs:
           name: windows-x64
           path: dist/Mod-Orbit-Version-5.0.exe
           if-no-files-found: error
-  publish:
-    if: github.ref == 'refs/heads/main'
-    needs: windows
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-          path: dist
-      - name: Assemble local Apple Silicon build and publish both assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if gh release view 5.0 >/dev/null 2>&1; then echo 'Version already released'; exit 0; fi
-          python3 release/assemble.py
-          (cd dist && sha256sum Mod-Orbit-Version-5.0* > SHA256SUMS.txt)
-          gh release create 5.0 --target "$GITHUB_SHA" --title "Mod-Orbit-Version-5.0" --notes-file release/notes.md dist/Mod-Orbit-Version-5.0.exe dist/Mod-Orbit-Version-5.0-macOS-arm64.zip dist/SHA256SUMS.txt
