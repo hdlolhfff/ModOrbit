@@ -16,7 +16,39 @@ on:
 permissions:
   contents: read
 jobs:
+  draft:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # GitHub requires write access for unpublished assets. Never check out or run project code here.
+    permissions:
+      contents: write
+    steps:
+      - name: Verify draft release ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_ASSET: ${{ inputs.mac_asset }}
+          MAC_SHA256: ${{ inputs.mac_sha256 }}
+        shell: python
+        run: |
+          import hashlib, os, pathlib, re, subprocess
+          asset = os.environ["MAC_ASSET"]
+          if not re.fullmatch("[0-9]+", asset):
+              raise ValueError("Expected a release asset ID")
+          url = f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases/assets/{asset}'
+          data = subprocess.check_output(["gh", "api", "-H", "Accept: application/octet-stream", url])
+          if hashlib.sha256(data).hexdigest() != os.environ["MAC_SHA256"]:
+              raise ValueError("Mac ZIP checksum mismatch")
+          pathlib.Path("mac.zip").write_bytes(data)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-mac-zip
+          path: mac.zip
+          retention-days: 1
+          if-no-files-found: error
   windows:
+    needs: draft
+    if: "!cancelled() && (github.event_name == 'push' || needs.draft.result == 'success')"
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -27,22 +59,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: verified-mac-zip
+          path: work
       - name: Load matching personal preset for release builds
         if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MAC_ASSET: ${{ inputs.mac_asset }}
-          MAC_SHA256: ${{ inputs.mac_sha256 }}
         shell: python
         run: |
-          import hashlib, io, os, pathlib, re, subprocess, zipfile
-          asset = os.environ["MAC_ASSET"]
-          if not re.fullmatch("[0-9]+", asset):
-              raise ValueError("Expected a release asset ID")
-          url = f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases/assets/{asset}'
-          data = subprocess.check_output(["gh", "api", "-H", "Accept: application/octet-stream", url])
-          if hashlib.sha256(data).hexdigest() != os.environ["MAC_SHA256"]:
-              raise ValueError("Mac ZIP checksum mismatch")
+          import io, pathlib, zipfile
+          data = pathlib.Path("work/mac.zip").read_bytes()
           path = pathlib.Path("presets/1.21.11/hotbar.nbt")
           with zipfile.ZipFile(io.BytesIO(data)) as archive:
               jar = archive.read("Mod-Orbit-Version-5.3.app/Contents/app/ModOrbit.jar")
