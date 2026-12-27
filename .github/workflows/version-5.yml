@@ -19,10 +19,13 @@ jobs:
           distribution: temurin
           java-version: '25'
       - name: Build standalone Windows x64 executable
-        shell: cmd
+        shell: pwsh
         run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
-          call build.cmd package || exit /b 1
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw "Missing Visual Studio C++ tools" }
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          & .\build.cmd package
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64

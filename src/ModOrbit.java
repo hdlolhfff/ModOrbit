@@ -70,10 +70,10 @@ public class ModOrbit extends JFrame {
         targets.setPreferredSize(new Dimension(360,30));
         var copySettings=new JButton("Settings & FPS copy…");
         copySettings.addActionListener(e->SettingsDialog.show(this));
-        var preset=new JButton("Apply preset…");
-        preset.setToolTipText("Review the screenshot values and choose settings for dedicated Fabric instances from 1.16 through 26.4.1.");
-        preset.addActionListener(e->PresetDialog.show(this));
-        row(new JLabel("Target"),targets,browse,refresh,copySettings,preset);
+        var presetButton=new JButton("Apply preset…");
+        presetButton.setToolTipText("Review the screenshot values and choose settings for dedicated Fabric instances from 1.16 through 26.4.1.");
+        presetButton.addActionListener(e->PresetDialog.show(this));
+        row(new JLabel("Target"),targets,browse,refresh,copySettings,presetButton);
         destination.setEditable(false);
         row(new JLabel("Mods"),destination);
         row(new JLabel("Game"),game,new JLabel("Loader"),loaders,new JLabel("Build"),build,new JLabel("Game Java"),runtime);
@@ -178,7 +178,7 @@ public class ModOrbit extends JFrame {
                         preset.guard(selected.target);
                         plan.install();
                         try{preset.apply(selected.target,this::log);}
-                        catch(Exception e){throw new IOException("Mod installation finished. Preset incomplete. "+message(e),e);}
+                        catch(Exception failure){throw new IOException("Mod installation finished. Preset incomplete. "+message(failure),failure);}
                     }finally{SwingUtilities.invokeLater(this::discard);}
                 });
             }
