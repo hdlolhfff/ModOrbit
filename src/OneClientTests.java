@@ -289,6 +289,14 @@ final class OneClientTests {
         Path shm=data.resolve("user_data.db-shm");
         Tests.check(OneClientSnapshot.launcher("/Applications/OneClient.app/Contents/MacOS/OneClient")&&
             OneClientSnapshot.launcher("C:\\OneClient.exe")&&!OneClientSnapshot.launcher("/bin/java"),"launcher filter");
+        // Force more changes than the previous three-attempt window.
+        int[] attempts={0};
+        boolean fresh=WindowsSqlite.stableRead(db,image->{
+            if(++attempts[0]<=4)Files.write(db,page(1+attempts[0]));
+            return Arrays.equals(image,page(5));
+        });
+        Tests.check(fresh&&attempts[0]==5,"retried read returned only the last stable image");
+        Files.write(db,base);
         for(int n=0;n<2;n++){
             if(n==1)Files.createFile(wal);
             reject(()->OneClientSnapshot.query(db,()->{throw new IOException("busy");},p->p),"busy");

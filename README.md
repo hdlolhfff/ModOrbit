@@ -1,4 +1,4 @@
-# ModOrbit 5.3
+# ModOrbit 5.3.1
 
 ModOrbit previews and installs client mods into existing Minecraft Java Edition Fabric instances.
 
@@ -8,7 +8,7 @@ Choose an instance in the sidebar, select categories and click **Preview & verif
 
 **Open logs** shows local diagnostics in `~/Library/Logs/ModOrbit/`. Logs rotate at about 2 MiB with three previous files. Logs include mod filenames, task timing, errors and stack traces. Review them before sharing. No diagnostic files are uploaded. Repeated previews in one session can reuse hash-verified downloads. A new session starts with an empty cache.
 
-On macOS a separate Java process starts in interpreted mode for both preview and install to avoid stalls seen with JIT compilation. This can take several minutes. Cancel stops the preview process. If that process exits unexpectedly or stops signalling for 12 seconds during preview, the window retries once. Installation always requires confirmation and never retries automatically. After an interrupted install, use **Preview & verify** again to check existing files before adding missing ones.
+On macOS, a separate process checks mods and uses the system HTTPS client for Modrinth archives. ModOrbit verifies each archive against its expected SHA-512 hash. Cancel stops the preview process. If the process exits unexpectedly or stops signalling for 12 seconds during preview, ModOrbit retries once in slower compatibility mode. If OneClient changes its database during a check, ModOrbit briefly retries the read. Installation always requires confirmation and never retries automatically. After an interrupted install, use **Preview & verify** again to check existing files before adding missing ones.
 
 ### Parallel installs
 
@@ -22,7 +22,7 @@ A matching filename or published size locates candidates, including renamed file
 
 ## Downloads
 
-Download the [5.3 release](https://github.com/hdlolhfff/ModOrbit/releases/tag/5.3). On Apple Silicon, extract the ZIP and open the .app. On Windows x64, run the standalone EXE. Both include Java. The Mac app uses an ad-hoc signature and has no notarization. The EXE is unsigned. Compare your download with `SHA256SUMS.txt` before opening it.
+Download the [5.3.1 release](https://github.com/hdlolhfff/ModOrbit/releases/tag/6.0). On Apple Silicon, extract the ZIP and open the .app. On Windows x64, run the standalone EXE. Both include Java. The Mac app uses an ad-hoc signature and has no notarization. The EXE is unsigned. Compare your download with `SHA256SUMS.txt` before opening it.
 
 1. Close Minecraft. Use **Refresh** to detect OneClient and Prism instances. Use **Browse** to select a OneClient data folder, its `clusters` folder, or an individual registered cluster. You can also browse to a Prism instance or standalone Fabric game folder.
 2. Select an instance and check **Game**, **Loader**, **Build**, **Game Java** and **Mods**. For a standalone Fabric folder, enter the exact game release, Fabric Loader build and game Java version from the launcher.
@@ -92,6 +92,6 @@ The hotbar must have the target release’s DataVersion. ModOrbit skips an unava
 Use JDK 25 on the target OS. Build outputs are platform-specific. Run these commands from the repository root.
 
 - Apple Silicon macOS — `bash build.sh package` produces `packages/ModOrbit.app`. Specify a fresh destination after `package` for a rebuild.
-- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.3.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
+- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.3.1.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
 
 Omit `package` for just `dist/ModOrbit.jar`. Include `--enable-native-access=ALL-UNNAMED` when running a JAR directly. The packaging commands do not run runtime or Minecraft compatibility tests.

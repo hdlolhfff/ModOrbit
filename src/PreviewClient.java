@@ -11,7 +11,8 @@ final class PreviewClient implements AutoCloseable {
     private final Consumer<String> log;
     private final PreviewEngine local;
     private Child child;
-    boolean compatibilityMode(){return local==null;}
+    private volatile boolean interpreted;
+    boolean compatibilityMode(){return interpreted;}
     PreviewClient(Consumer<String> log){
         this.log=log;
         local=System.getProperty("os.name").startsWith("Mac")?null:new PreviewEngine(log);
@@ -23,12 +24,19 @@ final class PreviewClient implements AutoCloseable {
         }else{
             command.add(Path.of(System.getProperty("java.home"),"bin","java").toString());
             command.addAll(List.of("--enable-native-access=ALL-UNNAMED","-XX:TieredStopAtLevel=1",
+                "-XX:CompileCommand=exclude,java.lang.StringLatin1::indexOfChar",
                 "-Duser.home="+System.getProperty("user.home"),"-Djava.io.tmpdir="+System.getProperty("java.io.tmpdir"),
                 "-cp",System.getProperty("java.class.path"),"ModOrbit"));
         }
         command.add(PreviewWorker.MODE);
         var builder=new ProcessBuilder(command).redirectErrorStream(true);
-        builder.environment().merge("JAVA_TOOL_OPTIONS","-Djava.awt.headless=true -Dapple.awt.UIElement=true"+(safe?" -Xint":""),
+        // Keep the JIT for JSON, TLS and archive inspection. Avoid switching
+        // hot loops mid-execution and compiling the foreign memory code that
+        // stalled during parallel verification on Apple Silicon.
+        String mode=safe?" -Xint":" -XX:-UseOnStackReplacement"+
+            " -XX:CompileCommand=exclude,jdk.internal.foreign.*::*"+
+            " -XX:CompileCommand=exclude,java.lang.StringCoding::*";
+        builder.environment().merge("JAVA_TOOL_OPTIONS","-Djava.awt.headless=true -Dapple.awt.UIElement=true"+mode,
             (old,flags)->old+" "+flags);
         return builder.start();
     }
@@ -39,6 +47,9 @@ final class PreviewClient implements AutoCloseable {
                 child.read(false,System.out::println,12);
             }
         }
+    }
+    static final class InstallStopped extends IOException{
+        InstallStopped(String reason){super(reason);}
     }
     static final class Unresponsive extends IOException{
         Unresponsive(String reason){super(reason);}
@@ -84,6 +95,7 @@ final class PreviewClient implements AutoCloseable {
                 switch(fields[0]){
                     case "log" -> log.accept(PreviewWorker.decode(fields[1]));
                     case "trace" -> Diagnostics.info(PreviewWorker.decode(fields[1]));
+                    case "stopped" -> throw new InstallStopped(PreviewWorker.decode(fields[1]));
                     case "failed" -> throw new IOException(PreviewWorker.decode(fields[1]));
                     case "exit" -> throw new Unresponsive("Verification process exited unexpectedly");
                     case "done" -> {return null;}
@@ -100,14 +112,15 @@ final class PreviewClient implements AutoCloseable {
     }
     PreviewEngine.Summary prepare(ModOrbit.Selection selection,boolean updates)throws Exception{
         if(local!=null)return local.prepare(selection,updates);
-        // The same process holds staged files through install. Starting in
-        // interpreted mode also protects writes, which cannot be retried.
+        // Only a preview may be replayed. Keep a successful fallback worker
+        // in compatibility mode for subsequent requests in this session.
         boolean retried=false;
         while(true){
             PreviewWork.checkpoint();
             if(child==null){
-                child=new Child(launch(true));
-                Diagnostics.info("Verification pid="+child.process.pid()+" interpreted=true");
+                interpreted=retried;
+                child=new Child(launch(interpreted));
+                Diagnostics.info("Verification pid="+child.process.pid()+" interpreted="+interpreted);
             }
             try{
                 child.send(PreviewWorker.request(selection,updates));
@@ -126,13 +139,19 @@ final class PreviewClient implements AutoCloseable {
         if(local!=null){local.install();return;}
         if(child==null)throw new IOException("Preview expired. Preview again.");
         // Never time out, automatically repeat or replace a confirmed write.
+        boolean keepCache=false;
         try{
-            log.accept("Installing verified files in compatibility mode. Keep Minecraft closed.");
+            log.accept("Installing verified files. Keep Minecraft closed.");
             child.send("install");
             child.read(true,log,0);
+        }catch(InstallStopped stopped){
+            // The worker already closed the plan. Retain only its bounded
+            // download cache for a user-requested, fully revalidated preview.
+            keepCache=true;
+            throw stopped;
         }catch(Unresponsive lost){
             throw new IOException("Installation interrupted. Check the destination before previewing again.",lost);
-        }finally{close();}
+        }finally{if(!keepCache)close();}
     }
     void discard(){
         try{

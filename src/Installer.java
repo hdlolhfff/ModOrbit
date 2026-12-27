@@ -541,12 +541,22 @@ class Installer extends Resolver implements AutoCloseable {
         return super.resolve(id,pin);
     }
     @Override void checkRequiredPin(Need need)throws IOException{
+        // A fallback can introduce an exact requirement after we bound a
+        // reusable root. Let select() invalidate that binding and preflight
+        // the new pin before any transfer. Never displace a live consumer.
+        if(reused.contains(need.id())&&!pinnedSelections.contains(need.id())&&
+           files.values().stream().noneMatch(f->f.needs().stream().anyMatch(n->n.id().equals(need.id()))))return;
         String name=installedByProject.get(need.id());
         if(name!=null&&identifiedAt==evidenceGeneration()&&!need.pin().equals(upstream.get(name).str("id")))
             throw new PolicyBlocked("Requires "+need.id()+" "+need.pin()+" but preserving "+name);
     }
     private void checkPreserved(FileSpec f)throws IOException{
         guardGroup(f.id(),f.needs());
+        // Unknown reverse constraints block every version. Check those first
+        // so a filename collision cannot trigger a futile version search.
+        for(var old:preserved.entrySet())if(old.getValue().uncertain&&
+            (uncertainReverse(upstream.get(old.getKey()),f.id())||unresolvedTarget(verifiedHashes.get(old.getKey()),f.id())))
+            throw new UnverifiedConstraint(old.getKey());
         String installedName=installedByProject.get(f.id());
         if(installedName!=null&&(!installedName.equals(f.name())||!identical(installedName,f)))
             throw new ExistingProject(installedName);
@@ -561,8 +571,6 @@ class Installer extends Resolver implements AutoCloseable {
                 (conflict.pin().isEmpty()||!conflict.id().equals(version.str("project_id"))||conflict.pin().equals(version.str("id"))))
                 throw new PolicyBlocked("Incompatible with preserved "+old.getKey());
             if(preserved.get(old.getKey()).uncertain){
-                if(uncertainReverse(version,f.id())||unresolvedTarget(verifiedHashes.get(old.getKey()),f.id()))
-                    throw new UnverifiedConstraint(old.getKey());
                 if(version.value()==null||uncertainReverseRecord(version))continue;
             }
             var deps=dependencies(version);
@@ -570,7 +578,7 @@ class Installer extends Resolver implements AutoCloseable {
                 (conflict.pin().isEmpty()||conflict.pin().equals(f.version())))
                 throw new PolicyBlocked("Conflict declared by "+old.getKey());
             for(Need need:deps.edges())if(need.id().equals(f.id())&&!need.pin().isEmpty()&&!need.pin().equals(f.version()))
-                throw new PolicyBlocked(old.getKey()+" requires "+f.id()+" release "+need.pin()+
+                throw new PolicyBlocked(f.id()+" release "+need.pin()+" is pinned by "+old.getKey()+
                     ", but "+f.name()+" is release "+f.version());
         }
     }
@@ -749,7 +757,7 @@ class Installer extends Resolver implements AutoCloseable {
         // Each attempt consumes a distinct release from the finite public list.
         if(!excluded.add(f.version()))return false;
         try{
-            FileSpec next=candidate(f.id(),"",true,unavailable);
+            FileSpec next=unavailable.isEmpty()?candidate(f.id(),"",true):candidate(f.id(),"",true,unavailable);
             log.accept("SKIP release "+f.name()+"  "+problem+"  Trying "+next.name());
             invalidateSelection(f);
             files.put(next.id(),next);
@@ -1145,9 +1153,10 @@ class Installer extends Resolver implements AutoCloseable {
             var uncertain=new ArrayList<String>();
             if(pending!=null)for(var slot:pending.slots)
                 if(slot.attempted&&!installed.containsKey(slot.file.name()))uncertain.add(slot.file.name());
-            String warning="Installation stopped. Verified writes "+installed.keySet()+"."+
-                (uncertain.isEmpty()?"":" Check possible additional writes "+uncertain+".")+
-                " Preserve files and preview again. "+failure.getMessage();
+            String warning="Installation stopped. "+failure.getMessage()+
+                "\nKeep the existing files and preview again. Verified "+installed.size()+" of "+approvedOrder.total()+" new files."+
+                (uncertain.isEmpty()?"":"\nCheck possible additional writes "+uncertain+".")+
+                "\nVerified writes "+installed.keySet()+".";
             log.accept(warning);
             throw new IOException(warning,failure);
         }

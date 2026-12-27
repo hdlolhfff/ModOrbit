@@ -37,16 +37,30 @@ final class WindowsSqlite {
     // Discovery, previews and revalidation use read-only snapshots. Each attempt
     // takes an independent, stability-checked image. Never open the live DB in SQLite.
     static List<List<String>> preview(Path path,String query,int columns)throws IOException{
+        return stableRead(path,bytes->immutable(bytes,query,columns));
+    }
+
+    // Retry only a read. Each attempt builds a new private image and checks
+    // the live files again after the query. Never replay an install or reuse
+    // a registration or ownership result across a database change.
+    static <T> T stableRead(Path path,OneClientSnapshot.Query<T> query)throws IOException{
         OneClientSnapshot.Guard active=()->{
             if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
         };
-        for(int attempt=0;;attempt++){
-            try{return OneClientSnapshot.current(path.toAbsolutePath(),active,bytes->immutable(bytes,query,columns));}
+        long start=System.nanoTime();
+        boolean background=!java.awt.EventQueue.isDispatchThread();
+        for(int attempt=1;;attempt++){
+            try{return OneClientSnapshot.current(path.toAbsolutePath(),active,query);}
             catch(java.io.InterruptedIOException cancelled){throw cancelled;}
             catch(IOException failure){
-                if(attempt>=2)throw new IOException("OneClient snapshot unavailable after three attempts. "+
-                    failure.getMessage(),failure);
-                try{Thread.sleep(60L*(attempt+1));}
+                boolean changed=failure instanceof OneClientSnapshot.Changed;
+                if(attempt>=3&&(!changed||!background||attempt>=10||System.nanoTime()-start>=4_000_000_000L)){
+                    String reason=changed?"OneClient keeps changing its database. Quit OneClient and preview again.":
+                        "OneClient snapshot unavailable. "+failure.getMessage();
+                    throw new IOException(reason,failure);
+                }
+                if(attempt==3)Diagnostics.info("Waiting for a stable OneClient database snapshot");
+                try{Thread.sleep(Math.min(400L,60L*attempt));}
                 catch(InterruptedException interrupted){
                     Thread.currentThread().interrupt();
                     throw new java.io.InterruptedIOException();

@@ -46,15 +46,47 @@ class Resolver {
             throw skip("Untrusted GitHub redirect");
         return asset;
     }
+    private static final String AGENT="ModOrbit/"+Diagnostics.VERSION+" (local desktop installer)";
     static byte[] fetch(String url,int limit)throws IOException{
+        // Large TLS transfers can stall the entire Mac verifier. Use the
+        // system HTTPS client only for validated, digest-pinned CDN archives.
+        if(url.startsWith("https://cdn.modrinth.com/")&&System.getProperty("os.name").startsWith("Mac")&&
+           java.nio.file.Files.isExecutable(java.nio.file.Path.of("/usr/bin/curl"))){
+            return macArchive(checkedUri(url),limit);
+        }
         return fetch(url,limit,Resolver::open);
+    }
+    private static byte[] macArchive(URI uri,int limit)throws IOException{
+        PreviewWork.checkpoint();
+        // No shell, curlrc, URL globbing or redirects. The body goes only
+        // to the bounded reader. Keep status separate from binary content.
+        var builder=new ProcessBuilder("/usr/bin/curl","--disable","--silent","--fail","--globoff",
+            "--proto","=https","--connect-timeout","10","--max-time","60","--max-filesize",String.valueOf(limit),
+            "--user-agent",AGENT,"--write-out","%{stderr}%{http_code}","--url",uri.toASCIIString());
+        builder.environment().clear();
+        var process=builder.start();
+        try(var body=process.getInputStream();var status=process.getErrorStream()){
+            process.getOutputStream().close();
+            byte[] bytes=readLimited(body,limit,-1);
+            String code=new String(readLimited(status,3,-1),UTF_8);
+            int exit=process.waitFor();
+            requireArchiveResponse(exit,code);
+            return bytes;
+        }catch(InterruptedException cancelled){
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("Preview cancelled");
+        }finally{if(process.isAlive())process.destroyForcibly();}
+    }
+    static void requireArchiveResponse(int exit,String code)throws IOException{
+        if(code.startsWith("3"))throw skip("Unexpected redirect from cdn.modrinth.com");
+        if(exit!=0||!"200".equals(code))throw skip("Modrinth archive download failed (HTTP "+code+", curl "+exit+")");
     }
     interface Transport { HttpURLConnection connect(URI uri)throws IOException; }
     private static HttpURLConnection configured(Transport transport,URI uri)throws IOException{
         HttpURLConnection c=transport.connect(uri);
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(10000);c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent","ModOrbit/"+Diagnostics.VERSION+" (local desktop installer)");
+        c.setRequestProperty("User-Agent",AGENT);
         return c;
     }
     static byte[] fetch(String url,int limit,Transport transport)throws IOException{
@@ -510,7 +542,16 @@ class Resolver {
         requireCompleteDiscovery();
         return result;
     }
+    private final Set<String> matchedPages=new HashSet<>();
     final Map<String,Json> publicSources(List<String> hashes,List<Json> catalog)throws IOException{
+        // Reuse pages for resolution and update checks within this scan only.
+        // An explicit rescan must not reveal previous matches by omitting
+        // their URLs from the public catalogue request sequence.
+        for(String id:matchedPages){
+            recovered.remove(id);
+            indexes.remove(id);
+        }
+        matchedPages.clear();
         Set<String> wanted=new TreeSet<>(hashes);
         beginMatching(wanted);
         // Fresh installations still need both excluded projects' digest
@@ -547,6 +588,7 @@ class Resolver {
             }catch(IOException|RuntimeException ex){
                 discoveryProblems.add(label(project)+" — "+details(ex));
             }finally{
+                if(!cached&&matched)matchedPages.add(project);
                 if(!cached&&!matched){
                     cache.remove(url);
                     recovered.remove(project);
@@ -947,11 +989,14 @@ class Resolver {
     }
     // Keep release evidence and ordering for this resolver only. A page used
     // without installed matching cannot satisfy a later strict lookup.
-    private record ReleaseIndex(boolean strict,List<Json> rows){}
+    private record ReleaseIndex(boolean strict,String source,List<Json> rows){}
     private final Map<String,ReleaseIndex> indexes=new HashMap<>();
     private List<Json> choices(String id)throws IOException{
         ReleaseIndex prior=indexes.get(id);
-        if(prior!=null&&(prior.strict||!matchingInstalled))return prior.rows;
+        // A refreshed release list invalidates its sorted view. Fully verified
+        // discovery pages are held separately in recovered.
+        if(prior!=null&&(prior.strict||!matchingInstalled)&&
+           Objects.equals(prior.source,cache.get(versionsUrl(id))))return prior.rows;
         List<Json> data;
         try{
             data=projectReleases(id,matchingInstalled);
@@ -972,7 +1017,7 @@ class Resolver {
         Set<String> versionsSeen=new HashSet<>();
         for(Json v:releases)if(id.equals(v.str("project_id"))&&!versionsSeen.add(v.str("id")))
             throw skip("Duplicate project release identity");
-        indexes.put(id,new ReleaseIndex(matchingInstalled,releases));
+        indexes.put(id,new ReleaseIndex(matchingInstalled,cache.get(versionsUrl(id)),releases));
         return releases;
     }
     FileSpec candidate(String id,String pin,boolean checkPins)throws IOException{

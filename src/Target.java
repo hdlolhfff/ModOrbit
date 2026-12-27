@@ -62,7 +62,7 @@ record Target(Path root, String name, String game, String loader, String build, 
             if (OneClient.isData(parent)) {
                 final Path cluster = dir;
                 if (parent.resolve(OneClient.CLUSTERS).equals(dir.getParent()))
-                    return OneClient.discover(parent).stream().filter(t -> t.root.equals(cluster)).findFirst()
+                    return OneClient.discover(parent,cluster).stream().filter(t -> t.root.equals(cluster)).findFirst()
                         .orElseThrow(() -> new IOException("This folder is not a registered OneClient cluster."));
                 throw new IOException("Select a registered OneClient cluster, its clusters folder or its data folder.");
             }

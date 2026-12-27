@@ -493,6 +493,12 @@ class Tests extends Installer{
         OneClientTests.reject(()->fetch(artifact("safe","v"),2,fake),"Unexpected redirect");
         OneClientTests.reject(()->fetch(artifact(BLOCKS,"v"),2,fake),"Download blocked");
         check(opened.equals(List.of(artifact("safe","v"))),"no blocked CDN connection");
+        requireArchiveResponse(0,"200");
+        OneClientTests.reject(()->requireArchiveResponse(0,"302"),"Unexpected redirect");
+        OneClientTests.reject(()->requireArchiveResponse(0,"206"),"download failed");
+        OneClientTests.reject(()->requireArchiveResponse(18,"200"),"download failed");
+        OneClientTests.reject(()->requireArchiveResponse(0,""),"download failed");
+        OneClientTests.reject(()->fetch(artifact(BLOCKS,"v"),2),"Download blocked");
     }
     static void resolutionPolicy(Path base)throws Exception{
         var target=UpdateTests.target(base.resolve("real-resolution"));

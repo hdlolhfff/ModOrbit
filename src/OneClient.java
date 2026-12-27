@@ -63,6 +63,12 @@ final class OneClient {
     }
 
     static List<Target> discover(Path data) throws IOException {
+        return discover(data,null);
+    }
+
+    // Revalidation still reads current registrations, but only needs the
+    // selected cluster's profile, directory checks and Java configuration.
+    static List<Target> discover(Path data,Path selected) throws IOException {
         data = data.toRealPath();
         if (!isData(data)) throw new IOException("Choose a OneClient data folder containing its database and clusters.");
         Path config = config();
@@ -86,7 +92,7 @@ final class OneClient {
             } catch (InvalidPathException ex) {
                 continue;
             }
-            targets.add(cluster(data, folder, row, global));
+            if(selected==null||folder.equals(selected))targets.add(cluster(data, folder, row, global));
         }
         return targets;
     }

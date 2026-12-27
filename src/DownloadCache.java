@@ -21,7 +21,7 @@ final class DownloadCache {
     }
     private static final long heap=Runtime.getRuntime().maxMemory();
     private static final Store pages=new Store(Math.min(64L<<20,heap/32));
-    private static final Store jars=new Store(Math.min(256L<<20,heap/10));
+    private static final Store jars=new Store(Math.min(512L<<20,heap/8));
     private final LongAdder hits=new LongAdder(),saved=new LongAdder(),fresh=new LongAdder();
     private final LongAdder localHits=new LongAdder(),localBytes=new LongAdder();
     private LocalMods local;

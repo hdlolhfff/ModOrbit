@@ -20,7 +20,7 @@ fi
 jar --create --file "$scratch/input/ModOrbit.jar" --main-class ModOrbit -C "$scratch/classes" . inventory.json
 cp "$scratch/input/ModOrbit.jar" dist/
 if [ "${1:-}" = package ]; then
-    jpackage --type app-image --name ModOrbit --app-version 5.3 --input "$scratch/input" --main-jar ModOrbit.jar \
+    jpackage --type app-image --name ModOrbit --app-version 5.3.1 --input "$scratch/input" --main-jar ModOrbit.jar \
       --dest "${2:-packages}" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" \
       --java-options "-XX:TieredStopAtLevel=1" --java-options "-XX:CompileCommand=exclude,java.lang.StringLatin1::indexOfChar"
 fi

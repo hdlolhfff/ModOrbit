@@ -42,9 +42,10 @@ final class OneClientSnapshot {
         }catch(RuntimeException ex){throw new IOException("Cannot verify OneClient process state",ex);}
     }
 
-    private static IOException changed(){
-        return new IOException("OneClient database changed during discovery. Refresh after activity settles.");
+    static final class Changed extends IOException {
+        Changed(){super("OneClient database changed during discovery. Refresh after activity settles.");}
     }
+    private static Changed changed(){return new Changed();}
 
     private static byte[] wal(PinnedDirectory dir,String name,State s)throws IOException{
         return s.wal==null?new byte[0]:dir.read(name+"-wal",s.wal,LIMIT);
@@ -133,11 +134,26 @@ final class OneClientSnapshot {
     // SQLite stores checksum fields big-endian. The magic selects the word order of the input.
     private static final class Checksum {
         int a,b;
+        // Bulk-decode each page once. In interpreted mode, a getInt call per
+        // word can keep a live WAL snapshot open across several commits.
+        private int[] buffer;
         void add(ByteBuffer words,int start,int length){
-            for(int i=start;i<start+length;i+=8){
-                a+=words.getInt(i)+b;
-                b+=words.getInt(i+4)+a;
+            if(length<=40){
+                for(int i=start;i<start+length;i+=8){
+                    a+=words.getInt(i)+b;
+                    b+=words.getInt(i+4)+a;
+                }
+                return;
             }
+            int count=length/4;
+            if(buffer==null||buffer.length<count)buffer=new int[count];
+            words.position(start).asIntBuffer().get(buffer,0,count);
+            int x=a,y=b;
+            for(int i=0;i<count;i+=2){
+                x+=buffer[i]+y;
+                y+=buffer[i+1]+x;
+            }
+            a=x;b=y;
         }
         void verify(ByteBuffer fields,int offset)throws IOException{
             if(a!=fields.getInt(offset)||b!=fields.getInt(offset+4))throw invalid();

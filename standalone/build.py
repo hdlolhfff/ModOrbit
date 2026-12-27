@@ -1,4 +1,4 @@
-"""Build the native x64 standalone launcher from the current ModOrbit 5.3 app image."""
+"""Build the native x64 standalone launcher from the current ModOrbit 5.3.1 app image."""
 
 import argparse
 import ctypes
@@ -18,7 +18,7 @@ ERROR_INSUFFICIENT_BUFFER = 122
 
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="5.3.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
+  <assemblyIdentity version="5.3.1.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
       <requestedExecutionLevel level="asInvoker" uiAccess="false" />

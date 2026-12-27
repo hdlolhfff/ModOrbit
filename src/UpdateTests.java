@@ -102,13 +102,13 @@ class UpdateTests {
                 feed.release("CONSUMER","new","2025-02-01","1.20","fabric",mod("consumer","2.0"),
                     "[{\"dependency_type\":\"required\",\"project_id\":\"ONZm0H7Y\"}]"));
             for(var entry:originals.entrySet())localJar(target.mods(),entry.getKey(),entry.getValue());
-            var link=new UpdateOwnership.Link("","","aC3cM3Vq",true,false);
+            var link=new UpdateOwnership.Link(ManagedJars.hash(originals.get("owned.jar"),"SHA-1"),"","aC3cM3Vq",true,false);
             feed.prepare(new UpdateOwnership("",false,Map.of("owned.jar",link),Map.of(),Map.of(),List.of()));
             Tests.check(feed.downloads==0&&feed.changes.isEmpty(),"no blocked update payload requests "+feed.log);
             for(var entry:originals.entrySet()){
                 String name=entry.getKey();
                 Tests.check(status(feed,name,name.equals("consumer.jar")?"Required dependency blocked":"Download blocked")&&
-                    Arrays.equals(entry.getValue(),Files.readAllBytes(target.mods().resolve(name))),"update skip and preserve "+name);
+                    Arrays.equals(entry.getValue(),Files.readAllBytes(target.mods().resolve(name))),"update skip and preserve "+name+" "+feed.log);
             }
         }
         var similar=target(base.resolve("unrelated-update"));
@@ -387,9 +387,13 @@ class UpdateTests {
                 if(mode.equals("offline"))p.cache.remove(page);
                 if(mode.equals("malformed"))p.cache.put(page,"{}");
                 if(mode.equals("empty"))p.cache.put(page,"[]");
+                // The simulated server must still have the same pages when
+                // the update resolver evicts its private response cache.
+                var responses=Map.copyOf(p.cache);
                 installer.add("LIBRARY1","new");
                 if(Set.of("offline","malformed","empty","unresolved").contains(mode)){
                     OneClientTests.reject(()->p.prepare(empty),"Incomplete public discovery");
+                    p.cache.putAll(responses);
                     OneClientTests.reject(installer::prepare,"Incomplete public discovery");
                     Tests.check(p.changes.isEmpty()&&installer.files.isEmpty()&&p.requested.isEmpty(),
                         "partial evidence prevents both plans and all transfers "+mode);
@@ -400,9 +404,10 @@ class UpdateTests {
                         p.messages.stream().anyMatch(m->m.contains("private-source.jar")&&m.contains("Public source unavailable")),
                         "inadmissible source still protects reverse target "+mode+p.messages);
                     int before=p.requested.size();
+                    p.cache.putAll(responses);
                     installer.prepare();
                     Tests.check(installer.files.isEmpty()&&installer.failed.get("LIBRARY1").contains("Unverified reverse")&&
-                        p.requested.size()==before,"installer enforces discarded reverse record before transfer "+mode);
+                        p.requested.size()==before,"installer enforces discarded reverse record before transfer "+mode+" "+installer.failed+" "+p.requested);
                 }
                 Tests.check(p.reads.stream().noneMatch(u->u.contains(digest)||u.contains("private-source")||
                     u.contains(target.mods().toString())),"no local discovery parameters "+mode);
@@ -625,10 +630,10 @@ class UpdateTests {
             feed.latest("SAMEVER1",sameVersion,Tests.versionedJar("same","1.0",",\"name\":\"Different build\""));
             feed.latest("LIBRARY1",pin,mod("library","2.0"));
             feed.project("TWINHASH",hashTwin,feed.release("TWINHASH","second-old","2025-01-02","1.20","fabric",hashTwin,"[]"));
-            var owner=new UpdateOwnership("",true,Map.of("managed.jar",new UpdateOwnership.Link("","fixture-bundle","",true,false)),Map.of(),Map.of(),List.of());
+            var owner=new UpdateOwnership("",true,Map.of("managed.jar",new UpdateOwnership.Link(ManagedJars.hash(managed,"SHA-1"),"fixture-bundle","",true,false)),Map.of(),Map.of(),List.of());
             feed.prepare(owner);
             Tests.check(feed.changes.isEmpty(),"all negative fixture files preserved "+feed.log);
-            Tests.check(status(feed,"dup-A.jar","Ambiguous")&&status(feed,"dup-B.jar","Ambiguous"),"duplicates skipped");
+            Tests.check(status(feed,"dup-A.jar","Ambiguous")&&status(feed,"dup-B.jar","Ambiguous"),"duplicates skipped "+feed.log);
             Tests.check(status(feed,"managed.jar","OneClient bundle"),"bundle pin respected");
             Tests.check(status(feed,"current.jar","CURRENT"),"already current status");
             Tests.check(status(feed,"incompatible.jar","rejects")&&status(feed,"loader.jar","No newer stable"),"loader, game and runtime filters");

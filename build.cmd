@@ -13,5 +13,5 @@ if exist "presets\1.21.11\hotbar.nbt" (
 jar --create --file "%scratch%\input\ModOrbit.jar" --main-class ModOrbit -C "%scratch%\classes" . inventory.json || exit /b 1
 copy /y "%scratch%\input\ModOrbit.jar" dist\ModOrbit.jar >nul || exit /b 1
 if /i not "%~1"=="package" exit /b 0
-jpackage --type app-image --name ModOrbit --app-version 5.3 --input "%scratch%\input" --main-jar ModOrbit.jar --dest "%scratch%\image" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" --java-options "-XX:TieredStopAtLevel=1" || exit /b 1
-python standalone\build.py --image "%scratch%\image\ModOrbit" --output "dist\Mod-Orbit-Version-5.3.exe" || exit /b 1
+jpackage --type app-image --name ModOrbit --app-version 5.3.1 --input "%scratch%\input" --main-jar ModOrbit.jar --dest "%scratch%\image" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" --java-options "-XX:TieredStopAtLevel=1" || exit /b 1
+python standalone\build.py --image "%scratch%\image\ModOrbit" --output "dist\Mod-Orbit-Version-5.3.1.exe" || exit /b 1

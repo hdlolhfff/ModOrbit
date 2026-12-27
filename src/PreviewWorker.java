@@ -30,6 +30,12 @@ final class PreviewWorker {
         return new ModOrbit.Selection(target,decode(fields[3]),"fabric",decode(fields[4]),decode(fields[5]),
             categories.isEmpty()?List.of():List.of(categories.split(",")));
     }
+    private static void report(String status,Exception failure){
+        var details=new StringWriter();
+        failure.printStackTrace(new PrintWriter(details));
+        send("trace "+encode(details.toString()));
+        send(status+" "+encode(ModOrbit.message(failure)));
+    }
     static void run()throws IOException{
         Thread.ofPlatform().daemon().name("ModOrbit heartbeat").start(()->{
             while(true){
@@ -55,16 +61,16 @@ final class PreviewWorker {
                             else send("ready "+summary.count()+" "+encode(summary.details())+" "+encode(String.join(",",summary.projects())));
                         }
                         case "install" -> {
-                            try{engine.install();}finally{engine.close();}
-                            send("done");
+                            Exception stopped=null;
+                            try{engine.install();}catch(IOException failure){stopped=failure;}
+                            finally{engine.close();}
+                            if(stopped==null)send("done");
+                            else report("stopped",stopped);
                         }
                         default -> throw new IOException("Unknown preview request");
                     }
                 }catch(Exception failure){
-                    var details=new StringWriter();
-                    failure.printStackTrace(new PrintWriter(details));
-                    send("trace "+encode(details.toString()));
-                    send("failed "+encode(ModOrbit.message(failure)));
+                    report("failed",failure);
                     return;
                 }
             }

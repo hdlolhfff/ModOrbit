@@ -41,9 +41,11 @@ final class PreviewWorkerChecks {
             try{
                 child.read(false,s->{},12);
                 throw new AssertionError("Accepted install with no plan");
-            }catch(IOException failure){
+            }catch(PreviewClient.InstallStopped failure){
                 if(!failure.getMessage().contains("No installable preview"))throw failure;
             }
+            child.send("ping");
+            child.read(false,s->{},12);
         }
         System.out.println("PASS verifier cancellation, timeout, compatibility mode and install guard");
     }
