@@ -766,10 +766,10 @@ class Resolver {
     }
     static final List<String> CATEGORIES=List.of("FPS","PvP","QoL");
     // Catalog, API and ownership records carry case-sensitive project IDs.
-    static final String MOUSE="aC3cM3Vq", BLOCKS="ONZm0H7Y";
+    static final String MOUSE="aC3cM3Vq", BLOCKS="ONZm0H7Y", LOADING_SCREEN="xAGJ6rQS";
     static String blockedName(String id){
         return switch(id){
-            case "xAGJ6rQS" -> "Mod Loading Screen";
+            case LOADING_SCREEN,"mod-loading-screen" -> "Mod Loading Screen";
             case MOUSE -> "Mouse Tweaks";
             case BLOCKS -> "Better Block Entities";
             default -> "";
@@ -784,7 +784,7 @@ class Resolver {
         return switch(id){
             case "mousetweaks" -> MOUSE;
             case "bbe" -> BLOCKS;
-            case "mod-loading-screen" -> "xAGJ6rQS";
+            case "mod-loading-screen" -> LOADING_SCREEN;
             default -> "";
         };
     }
@@ -799,6 +799,7 @@ class Resolver {
         if(EXCLUDED_PROJECTS.contains(id))throw skip("Excluded project "+id);
     }
     void checkProject(String id)throws IOException{
+        if(id.equalsIgnoreCase("Mod Loading Screen"))requireAllowed(LOADING_SCREEN);
         if(id.equalsIgnoreCase("Mouse Tweaks"))requireAllowed(MOUSE);
         if(id.equalsIgnoreCase("Better Block Entities"))requireAllowed(BLOCKS);
         requireAllowed(id);
@@ -853,7 +854,7 @@ class Resolver {
     }
     // These retired catalog projects must also stay out of transitive downloads.
     static final Set<String> EXCLUDED_PROJECTS=Set.of(
-        "xAGJ6rQS","q4fx1eTg","TQTTVgYE","L0bOPIqR","jE0SjGuf","BS28IdgO","CWqLEOPt",
+        LOADING_SCREEN,"q4fx1eTg","TQTTVgYE","L0bOPIqR","jE0SjGuf","BS28IdgO","CWqLEOPt",
         "aEK1KhsC","C5ECgibq","TsB0rgEK","rynRpwv0");
     static IOException skip(String reason){return new IOException(reason);}
     static String valid(String id)throws IOException{

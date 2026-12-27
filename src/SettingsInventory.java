@@ -112,7 +112,7 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
                 if(p.pid()==ProcessHandle.current().pid()||!p.isAlive())continue;
                 var info=p.info();
                 String command=info.command().orElse("");
-                if(command.isEmpty()&&current.equals(info.user().orElse(File.separatorChar==92?"":current)))
+                if(command.isEmpty()&&current.equals(info.user().orElse(File.separatorChar=='\\'?"":current)))
                     throw new IOException("Unable to identify a same-user process");
                 if(SettingsIdentity.gameProcess(command,info.arguments().orElse(null)))
                     throw new IOException("Minecraft may be running. Quit the game and wait for it to exit before continuing.");
@@ -157,8 +157,14 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
             owned.addAll(SettingsIdentity.ownership(metadata(dir,name,s,LIMIT)));
         }
     }
+    private enum Scope { COPY, PRESET, GAME_ONLY, HOTBAR }
+    static void checkHotbar(Target t,Path confirmed)throws IOException{
+        var state=new SettingsInventory(t,(cluster,path)->path.equals(confirmed),Scope.HOTBAR);
+        if(!state.game.equals(confirmed)||state.owned.contains("hotbar.nbt"))
+            throw new IOException("Hotbar is protected.");
+    }
     SettingsInventory(Target t,SettingsCopy.SharedConsent consent)throws IOException{
-        this(t,consent,false,false);
+        this(t,consent,Scope.COPY);
     }
     String profileFolder="config";
     boolean profileControls;
@@ -172,19 +178,19 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
     static SettingsInventory forPreset(Target t,Path confirmed)throws IOException{
         SettingsIdentity.eligible(t);
         if(!PresetVersions.destination(t)&&(confirmed==null||PresetVersions.id(t.game())<0))throw new IOException("Choose a supported dedicated Fabric instance.");
-        try{return new SettingsInventory(t,(cluster,path)->path.equals(confirmed),true,true);}
+        try{return new SettingsInventory(t,(cluster,path)->path.equals(confirmed),Scope.PRESET);}
         catch(ModReviewUnavailable issue){
             // Discard the whole partial inventory. A new, game-only review has
             // no mod providers, so no mod setting or mirrored binding can pass.
             requireGameClosed();
-            var gameOnly=new SettingsInventory(t,(cluster,path)->path.equals(confirmed),true,false);
+            var gameOnly=new SettingsInventory(t,(cluster,path)->path.equals(confirmed),Scope.GAME_ONLY);
             gameOnly.modWarning="Game settings only. Could not verify mod files. "+issue.getCause().getMessage();
             return gameOnly;
         }
     }
-    private SettingsInventory(Target t,SettingsCopy.SharedConsent consent,boolean preset,boolean includeMods)throws IOException{
+    private SettingsInventory(Target t,SettingsCopy.SharedConsent consent,Scope scope)throws IOException{
         SettingsIdentity.eligible(t);
-        this.preset=preset;
+        this.preset=scope==Scope.PRESET||scope==Scope.GAME_ONLY;
         target=t;
         registration();
         try(var root=pin(t.root())){
@@ -204,6 +210,9 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
                 verify();
                 overrides(root);
             }
+            // Hotbar ownership depends only on registration, game folder and
+            // overrides. Unrelated JARs and settings may be unreadable.
+            if(scope==Scope.HOTBAR){verify();return;}
             listing.put(game,root.current());
             var names=new HashSet<>(root.names());
             baselineNames.put(game,Set.copyOf(names));
@@ -222,7 +231,7 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
                     throw new IOException("OneClient-managed options are protected.");
                 if(options==null)throw new IOException("No existing options.txt in the selected instance.");
                 SettingsWrite.previous(root);
-                if(includeMods)try{presetFiles(root);}
+                if(scope==Scope.PRESET)try{presetFiles(root);}
                 catch(IOException issue){throw new ModReviewUnavailable(issue);}
                 catch(IllegalArgumentException invalid){
                     throw new ModReviewUnavailable(new IOException("Unrecognized mod metadata.",invalid));

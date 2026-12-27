@@ -1,15 +1,23 @@
-# ModOrbit
+# ModOrbit 5.0
 
 ModOrbit previews and installs client mods into existing Minecraft Java Edition Fabric instances.
 
-## Run the portable Windows app
+## Run ModOrbit
 
-Extract the x64 ZIP and run `ModOrbit\ModOrbit.exe`. Keep its folder together. The app includes its own Java runtime. Windows 10 or 11 supplies SQLite for reading OneClient metadata.
+Download the [5.0 release](https://github.com/hdlolhfff/ModOrbit/releases/tag/5.0). On Apple Silicon, extract the ZIP and open the .app. On Windows x64, run the standalone EXE. Both include Java. The Mac app uses an ad-hoc signature and has no notarization. The EXE is unsigned. Compare your download with `SHA256SUMS.txt` before opening it.
 
 1. Close Minecraft. Use **Refresh** to detect OneClient and Prism instances. Use **Browse** to select a OneClient data folder, its `clusters` folder, or an individual registered cluster. You can also browse to a Prism instance or standalone Fabric game folder.
 2. Select an instance and check **Game**, **Loader**, **Build**, **Game Java** and **Mods**. For a standalone Fabric folder, enter the exact game release, Fabric Loader build and game Java version from the launcher.
 3. Select **FPS**, **PvP**, **QoL** or **All**, then use **Preview & verify**. Review the destination, ready files and skips. ModOrbit stages candidate JARs in temporary storage. Only a confirmed **Install** writes JARs.
-4. If the cluster, settings or files changed, refresh and preview again. Existing files are preserved. An identical verified active JAR can satisfy a dependency. Disabled JARs remain inactive.
+4. If the cluster, settings or files changed, refresh and preview again. Existing JARs are preserved. An identical verified active JAR can satisfy a dependency. Disabled JARs remain inactive.
+
+## Automatic personal preset
+
+For supported, registered OneClient Fabric instances, **Install** applies the same saved preferences with **FPS**, **PvP**, **QoL**, combinations and **All**, even when all the mods are already installed. Check the destination in the confirmation. **A shared game folder affects every instance using it.** ModOrbit checks current settings after mod installation and backs up files before replacement. An incomplete preset does not undo installed mods.
+
+Launch Minecraft once and close it to generate options and mod configuration files. ModOrbit changes recognized, compatible entries in existing files. Missing keys, unsupported formats and protected pack settings stay untouched. For newly installed mods, repeat the preview and install after they generate their files. **Apply preset…** separately lets you review individual preferences for dedicated instances. Prism and standalone folders do not use the automatic OneClient preset.
+
+Mod Loading Screen is excluded from all selections and new dependencies. If an older installation still has it, disable it in OneClient.
 
 ## Main options
 
@@ -57,33 +65,15 @@ Mojang and Modrinth lookups require network access. Downloads are limited to 128
 
 ### Saved hotbars
 
-**Import hotbar** accepts an NBT file you choose. It checks DataVersion 4671 and requires Minecraft 1.21.11. OneClient targets need a dedicated game folder. If a different hotbar is already present, it stays active and ModOrbit saves a backup and a separate candidate.
+The automatic preset looks under the OneClient data directory for `modorbit-hotbars/<game>/hotbar.nbt` first, then uses `.minecraft/hotbar.nbt` if there is no version-specific file. For example, place a local 1.21.1 save in `modorbit-hotbars/1.21.1/hotbar.nbt`. Only use saves you trust. No personal NBT files are distributed.
 
-## Build and test
+The hotbar must have the target release’s DataVersion. ModOrbit skips an unavailable or incompatible source, keeps an identical copy and backs up a different destination before replacing it. The separate **Import hotbar** action for dedicated folders keeps a different existing hotbar active and saves the candidate separately.
 
-Use a full JDK 25 with `javac`, `jar` and `jpackage`. Set `JAVA_HOME` to an existing JDK outside your PATH. The build uses only standard JDK tools.
+## Build
 
-| Host | Build the JAR and run offline tests | Also build a portable app image |
-| --- | --- | --- |
-| Windows cmd | `build.cmd` | `build.cmd package` |
-| macOS or Linux | `sh build.sh` | `sh build.sh package` |
+Use JDK 25 on the target OS. Build outputs are platform-specific. Run these commands from the repository root.
 
-The JAR is written to `dist/ModOrbit.jar`. The app image goes under `packages`. An optional second argument after `package` specifies a different app-image destination. Use a fresh destination for a rebuild and build on the target OS and architecture. On Windows, zip the complete resulting `ModOrbit` directory.
+- Apple Silicon macOS — `bash build.sh package` produces `packages/ModOrbit.app`. Specify a fresh destination after `package` for a rebuild.
+- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.0.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
 
-```sh
-java --enable-native-access=ALL-UNNAMED -jar dist/ModOrbit.jar
-java --enable-native-access=ALL-UNNAMED -jar dist/ModOrbit.jar --smoke
-java -cp dist/ModOrbit.jar Tests
-java -cp dist/ModOrbit.jar SlugTest
-```
-
-`Tests` uses synthetic data and disposable files, including the update planner, backup and rollback. `SlugTest` and `Live` check upstream metadata. `GuiTest` and `Integration` download candidate mods to temporary directories. `GuiTest` previews a disposable Prism instance, and `Integration` tests installation and rehashing in disposable directories.
-
-For an isolated manual test, browse to `fixtures/gui-1.20`. It contains synthetic Prism metadata and a sentinel file. Use a disposable copy of the fixture for install tests.
-
-For the end-to-end Windows update fixture, use an existing Python 3 to create a disposable OneClient registry and then run the test against that exact directory. The feed is synthetic.
-
-```bat
-python fixtures\oneclient-update\setup.py work\oneclient-update-e2e
-java --enable-native-access=ALL-UNNAMED -cp dist\ModOrbit.jar UpdateTests "work\oneclient-update-e2e\clusters\Disposable Fabric"
-```
+Omit `package` for just `dist/ModOrbit.jar`. Include `--enable-native-access=ALL-UNNAMED` when running a JAR directly. The packaging commands do not run runtime or Minecraft compatibility tests.

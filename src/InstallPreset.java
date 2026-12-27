@@ -21,9 +21,8 @@ record InstallPreset(Path game, PinnedDirectory.Id folder, Path source, String d
             String text=scope+"\n"+settings+"\n";
             try{
                 if(game.resolve(BAR).equals(src)){
-                    if(Files.isRegularFile(src,NOFOLLOW_LINKS))
-                        return new InstallPreset(game,dir.id,null,null,null,text+"The main hotbar already applies here.");
-                    throw new IOException("No local hotbar found");
+                    readBar(src,t.game());
+                    return new InstallPreset(game,dir.id,null,null,null,text+"The main hotbar already applies here.");
                 }
                 byte[] data=readBar(src,t.game());
                 var before=dir.find(BAR);
@@ -72,14 +71,13 @@ record InstallPreset(Path game, PinnedDirectory.Id folder, Path source, String d
         if(!ownership.linkedPackHash().isBlank()||!ownership.packWants().isEmpty()||
             ownership.overrideOwners().keySet().stream().anyMatch(k->k.equalsIgnoreCase(BAR)))
             throw new IOException("Hotbar protected by launcher ownership.");
-        var inventory=new SettingsInventory(t,(cluster,path)->path.equals(game));
-        if(!inventory.game.equals(game)||inventory.owned.contains(BAR))throw new IOException("Hotbar is protected.");
         byte[] data=readBar(source,t.game());
         if(!digest.equals(ManagedJars.hash(data,"SHA-512")))throw SettingsInventory.drift();
         try(var dir=new PinnedDirectory(game)){
             dir.lockSettings();
             PinnedDirectory.Check check=()->{
                 guard(t);
+                SettingsInventory.checkHotbar(t,game);
                 if(!dir.id.equals(folder)||!Objects.equals(dir.find(BAR),previous)||
                     !ownership.equals(UpdateOwnership.preview(t)))throw SettingsInventory.drift();
             };

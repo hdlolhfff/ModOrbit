@@ -284,7 +284,7 @@ class Installer extends Resolver implements AutoCloseable {
         return restricted(graph,new BundledModules(graph));
     }
     private static Set<String> restricted(Map<String,Provider> graph,BundledModules modules){
-        Set<String> excluded=new HashSet<>(),fabric=new HashSet<>(),projects=new HashSet<>(Set.of(MOUSE,BLOCKS,"xAGJ6rQS"));
+        Set<String> excluded=new HashSet<>(),fabric=new HashSet<>(),projects=new HashSet<>(Set.of(MOUSE,BLOCKS,LOADING_SCREEN));
         boolean changed;
         do{
             changed=false;
