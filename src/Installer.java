@@ -1,6 +1,5 @@
 import java.nio.file.*;
 import java.io.*;
-import java.security.*;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.regex.*;
@@ -13,9 +12,9 @@ class Installer extends Resolver implements AutoCloseable {
     private static final long NESTED_LIMIT = 256L * 1024 * 1024;
     record Conflict(String id,Json rule){}
     record Mod(Set<String> ids,Json meta,List<Json> closure,Set<String> contentProjects,List<Embedded> nested,
-               Map<Json,String> moduleHashes,Map<String,Set<String>> offers,List<Conflict> conflicts){
+               Map<Json,FabricModule> moduleHashes,Map<String,Set<String>> offers,List<Conflict> conflicts){
         Mod(Set<String> ids,Json meta,List<Json> closure,Set<String> contentProjects,List<Embedded> nested,
-            Map<Json,String> moduleHashes){
+            Map<Json,FabricModule> moduleHashes){
             this(ids,meta,List.copyOf(closure),contentProjects,nested,moduleHashes,offerIndex(closure),conflictRules(closure));
         }
         // Index only static manifest facts. Evaluate each rule against the
@@ -47,6 +46,7 @@ class Installer extends Resolver implements AutoCloseable {
     // Test seams run inside the checks and cannot bypass them.
     void openedPackage()throws IOException{}
     void beforePublication(String name)throws IOException{}
+    void atExclusiveWrite(String name)throws IOException{}
     void afterPublication(String name)throws IOException{}
     final Consumer<String> log;
     Map<String,Mod> inspected=new LinkedHashMap<>();
@@ -56,7 +56,9 @@ class Installer extends Resolver implements AutoCloseable {
     private final Map<String,String> installedByProject=new HashMap<>();
     private final Map<String,Set<String>> scannedIds=new HashMap<>();
     private long identifiedAt=-1;
-    private List<FileSpec> approvedOrder;
+    private record InstallPlan(List<List<FileSpec>> batches,int total){}
+    private InstallPlan approvedOrder;
+    static final int INSTALL_WIDTH=PreviewWork.ARCHIVES;
     private final Map<String,Json> upstream=new HashMap<>();
     private final Map<String,Provider> preserved=new HashMap<>();
     Set<String> names=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -103,7 +105,7 @@ class Installer extends Resolver implements AutoCloseable {
             if(inspect&&!names.add(n))throw skip("Ambiguous filename: "+n);
             Path destination=null;
             PinnedDirectory.Stamp provider=null;
-            String sha="";
+            String sha="",manifestHash=null;
             byte[] bytes=null;
             if(attr.link()){
                 if(managed==null)throw skip("Linked mod outside a registered OneClient cluster");
@@ -111,10 +113,10 @@ class Installer extends Resolver implements AutoCloseable {
                 destinations.put(jar.destination(),jar.file());
                 destination=jar.destination();
                 provider=jar.file();
-                bytes=jar.bytes();
+                bytes=jar.bytes();manifestHash=jar.sha1();
             }else if(n.toLowerCase(Locale.ROOT).endsWith(".jar")){
                 bytes=directory.read(n,attr,LIMIT);
-                if(managed!=null)managed.checkBytes(n,bytes);
+                if(managed!=null)manifestHash=managed.checkBytes(n,bytes);
             }else if(inspect&&n.toLowerCase(Locale.ROOT).endsWith(".jar.disabled")){
                 log.accept("PRESERVE disabled (inactive)  "+n);
             }
@@ -123,7 +125,7 @@ class Installer extends Resolver implements AutoCloseable {
                 observed.add(n);
                 if(inspect){
                     verifiedHashes.put(n,sha);
-                    sha1.put(n,ManagedJars.hash(bytes,"SHA-1"));
+                    sha1.put(n,manifestHash!=null?manifestHash:ManagedJars.hash(bytes,"SHA-1"));
                     try{
                         Mod installed=inspect(bytes);
                         existing.put(n,installed);
@@ -159,7 +161,7 @@ class Installer extends Resolver implements AutoCloseable {
     }
     static String digest(byte[] data,int length)throws Exception{
         String algorithm=switch(length){case 128->"SHA-512";default->throw skip("Unsupported digest");};
-        return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(data));
+        return ManagedJars.hash(data,algorithm);
     }
     byte[] download(FileSpec f)throws IOException{
         // Alias and ownership decisions are complete before worker dispatch.
@@ -173,9 +175,7 @@ class Installer extends Resolver implements AutoCloseable {
     }
     static byte[] entry(ZipFile zip,ZipEntry e,int max)throws IOException{
         try(var in=zip.getInputStream(e)){
-            var bytes=in.readNBytes(max+1);
-            if(bytes.length>max)throw skip("Oversized "+e.getName());
-            return bytes;
+            return readLimited(in,max,e.getSize());
         }
     }
     static Mod inspect(Path path)throws IOException{
@@ -187,12 +187,13 @@ class Installer extends Resolver implements AutoCloseable {
     private static final class ArchiveBudget {
         long bytes=NESTED_LIMIT;
         int archives=MAX_ARCHIVES;
+        final FabricModule.Budget fingerprints=new FabricModule.Budget();
     }
     static Mod inspect(byte[] bytes)throws IOException{
         List<Json> closure=new ArrayList<>();
         Set<String> content=new HashSet<>();
         var nested=new ArrayList<Embedded>();
-        var moduleHashes=new IdentityHashMap<Json,String>();
+        var moduleHashes=new IdentityHashMap<Json,FabricModule>();
         Json meta=manifest(bytes,closure,content,true,0,new ArchiveBudget(),nested,moduleHashes);
         Set<String> ids=identities(meta);
         return new Mod(ids,meta,closure,Set.copyOf(content),List.copyOf(nested),Collections.unmodifiableMap(moduleHashes));
@@ -213,10 +214,12 @@ class Installer extends Resolver implements AutoCloseable {
     // until stable, including cycles and aliases supplied by affected JARs.
     record Provider(Mod mod,Set<String> projects,List<Need> requires,boolean uncertain){}
     // Identify an independent source for libraries bundled in several JARs.
-    // Top-level claims and aliases are never deduplicated. Ties at the highest
-    // version require identical nested JARs, including their own dependencies.
+    // Competing aliases and top-level providers stay ambiguous. Equal nested
+    // versions need identical bytes or a verified Fabric API payload match.
     private static final class BundledModules {
-        record Copy(String container,String hash,String raw,Versions version,boolean api){}
+        record Copy(String container,FabricModule hash,String raw,Versions version,boolean api){}
+        private final Map<String,Copy> standalone=new HashMap<>();
+        private final Map<String,String> aliases=new HashMap<>();
         private final Map<String,List<Copy>> copies=new HashMap<>();
         private final Set<String> ambiguous=new HashSet<>();
         BundledModules(Map<String,Provider> graph){
@@ -224,37 +227,80 @@ class Installer extends Resolver implements AutoCloseable {
                 Provider provider=entry.getValue();
                 Mod mod=provider.mod;
                 if(!client(mod.meta))continue;
-                var declared=new HashSet<String>();
+                var declared=new HashMap<String,FabricModule>();
                 boolean api=!provider.uncertain&&provider.projects.equals(Set.of("P7dR8mSH"))&&
                     mod.meta.str("id").equals("fabric-api");
                 for(Json m:mod.closure){
-                    String id=m.str("id"),hash=mod.moduleHashes.get(m);
-                    for(Json alias:m.get("provides").list())ambiguous.add(alias.toString());
-                    if(hash==null||!declared.add(id)){ambiguous.add(id);continue;}
+                    String id=m.str("id");
+                    var hash=mod.moduleHashes.get(m);
+                    for(Json alias:m.get("provides").list()){
+                        String key=alias.toString();
+                        String prior=aliases.putIfAbsent(key,id);
+                        if(hash==null||provider.uncertain||prior!=null&&!prior.equals(id))ambiguous.add(key);
+                    }
+                    // Two submodules of a single library may each package the
+                    // exact same JAR. They introduce just one physical provider.
+                    if(declared.containsKey(id)){
+                        if(hash==null||declared.get(id)==null||!hash.raw().equals(declared.get(id).raw()))
+                            ambiguous.add(id);
+                        continue;
+                    }
+                    declared.put(id,hash);
+                    if(hash==null&&m!=mod.meta){ambiguous.add(id);continue;}
                     try{
                         Versions v=Versions.parse(m.str("version"));
                         if(v.pre()!=null){
                             for(String token:v.pre().split("[.]"))if(token.matches("[0-9]+"))Integer.parseInt(token);
                         }
-                        copies.computeIfAbsent(id,k->new ArrayList<>()).add(new Copy(entry.getKey(),hash,m.str("version"),v,api));
+                        var copy=new Copy(entry.getKey(),hash,m.str("version"),v,api);
+                        if(hash!=null)copies.computeIfAbsent(id,k->new ArrayList<>()).add(copy);
+                        else if(provider.uncertain||standalone.putIfAbsent(id,copy)!=null)ambiguous.add(id);
                     }catch(IllegalArgumentException invalid){ambiguous.add(id);}
                 }
             }
         }
         String select(String id,Json rule,Set<String> excluded,String requester){
             if(ambiguous.contains(id))return null;
+            // An alias can only share a provider when every declaration
+            // comes from the same byte-identical nested library.
+            String real=aliases.get(id);
+            if(real!=null){
+                if(copies.containsKey(id)||standalone.containsKey(id)||standalone.containsKey(real)||
+                    ambiguous.contains(real)||aliases.containsKey(real))return null;
+                var sources=copies.get(real);
+                if(sources==null||sources.size()<2)return null;
+                for(Copy c:sources)if(excluded.contains(c.container)||
+                    !c.hash.raw().equals(sources.getFirst().hash.raw()))return null;
+                return select(real,rule,excluded,requester);
+            }
             var claims=copies.get(id);
-            if(claims==null||claims.size()<2)return null;
+            if(claims==null)return null;
+            Copy root=standalone.get(id);
+            if(root!=null){
+                // The standalone mod is mandatory. Only prefer a unique,
+                // strictly newer compatible version over older nested copies.
+                if(excluded.contains(root.container)||!accepts(rule,root.raw))return null;
+                for(Copy c:claims)if(excluded.contains(c.container)||c.version.compareTo(root.version)>=0)return null;
+                return root.container;
+            }
+            if(claims.size()<2)return null;
             Copy best=null;
             boolean contested=false;
             for(Copy c:claims){
                 contested|=excluded.contains(c.container);
                 if(best==null||c.version.compareTo(best.version)>0)best=c;
             }
+            // Only a verified, usable Fabric API at the highest version may
+            // anchor a tie between differently packaged copies.
+            Copy api=null;
+            for(Copy c:claims)if(c.api&&!excluded.contains(c.container)&&c.version.compareTo(best.version)==0)api=c;
             Copy chosen=null;
             for(Copy c:claims){
                 if(c.version.compareTo(best.version)!=0)continue;
-                if(!c.hash.equals(best.hash))return null;
+                if(!accepts(rule,c.raw))return null;
+                if(!c.hash.raw().equals(best.hash.raw())&&
+                    (api==null||!id.startsWith("fabric-")||best.hash.content()==null||
+                     !best.hash.content().equals(c.hash.content())))return null;
                 if(excluded.contains(c.container))continue;
                 // Only the verified Fabric API project can independently
                 // satisfy a Fabric module also claimed by an excluded JAR.
@@ -338,7 +384,7 @@ class Installer extends Resolver implements AutoCloseable {
         String blocked=blockedIdentity(mod);
         if(!blocked.isEmpty())throw new PolicyBlocked("Rejected after inspection: "+blocked+" (Fabric identity)");
     }
-    private static Json manifest(byte[] bytes,List<Json> closure,Set<String> content,boolean active,int depth,ArchiveBudget budget,List<Embedded> tree,Map<Json,String> moduleHashes)throws IOException{
+    private static Json manifest(byte[] bytes,List<Json> closure,Set<String> content,boolean active,int depth,ArchiveBudget budget,List<Embedded> tree,Map<Json,FabricModule> moduleHashes)throws IOException{
         if(depth>8||--budget.archives<0)throw skip("Nested JAR limits exceeded");
         try(var scratch=new PinnedDirectory.Scratch(bytes);var z=new ZipFile(scratch.archive().toFile())){
             var e=z.getEntry("fabric.mod.json");
@@ -375,9 +421,13 @@ class Installer extends Resolver implements AutoCloseable {
                 if(nested.length!=item.getSize())throw skip("Truncated nested JAR");
                 var children=new ArrayList<Embedded>();
                 Json childMeta=manifest(nested,closure,content,active,depth+1,budget,children,moduleHashes);
-                String childHash=ManagedJars.hash(nested,"SHA-512");
-                moduleHashes.put(childMeta,childHash);
+                String childHash=moduleHashes.get(childMeta).raw();
                 tree.add(new Embedded(childHash,List.copyOf(children)));
+            }
+            if(depth>0){
+                String fingerprint=active&&meta.str("id").startsWith("fabric-")?
+                    FabricModule.fingerprint(z,budget.fingerprints,meta):null;
+                moduleHashes.put(meta,new FabricModule(ManagedJars.hash(bytes,"SHA-512"),fingerprint));
             }
             return meta;
         }
@@ -558,8 +608,7 @@ class Installer extends Resolver implements AutoCloseable {
         }
     }
     private CheckedJar checkJar(FileSpec f)throws Exception{
-        byte[] bytes=download(f);
-        if(bytes==null||bytes.length>LIMIT||!digest(bytes,f.hash().length()).equals(f.hash()))throw skip("HASH MISMATCH");
+        byte[] bytes=downloads.archive(f.url(),f.hash(),f.name(),f.size(),()->download(f));
         return new CheckedJar(bytes,inspect(bytes));
     }
     // Do not look ahead past a reservation, policy decision or graph change.
@@ -730,6 +779,7 @@ class Installer extends Resolver implements AutoCloseable {
                 PreviewWork.checkpoint();
             }
             log.accept("Installed matching complete ("+elapsed(start)+"). Checking archives…");
+            indexLocal(target);
             prepareStable();
             PreviewWork.checkpoint();
             log.accept("Checking final dependency order…");
@@ -833,7 +883,7 @@ class Installer extends Resolver implements AutoCloseable {
             }
         }while(retry||previous!=files.size()||identifiedAt!=evidenceGeneration());
         verifyBindings();
-        log.accept("Preview archives   "+verified.checks+" transfer checks   /   "+verified.hits+
+        log.accept("Preview archives   "+verified.checks+" archive checks   /   "+verified.hits+
             " repeat checks reused   /   "+refreshes+" plan refreshes");
     }
     @Override void invalidateSelection(FileSpec previous){
@@ -902,7 +952,7 @@ class Installer extends Resolver implements AutoCloseable {
     // Validate the reachable graph by physical filename. A reused selection and
     // its preserved file are a single node. Only its write is omitted.
     private record Node(Mod mod,String project,String version,List<Need> needs,FileSpec selected){}
-    private List<FileSpec> publicationOrder()throws Exception{
+    private InstallPlan publicationOrder()throws Exception{
         verifyBindings();
         Map<String,Node> nodes=new TreeMap<>();
         Map<String,Provider> graph=new TreeMap<>();
@@ -931,14 +981,25 @@ class Installer extends Resolver implements AutoCloseable {
         }
         var modules=new BundledModules(graph);
         Set<String> unsafe=restricted(graph,modules);
-        Set<String> done=new HashSet<>(),active=new LinkedHashSet<>();
-        List<FileSpec> order=new ArrayList<>();
-        for(FileSpec f:files.values())visit(f.name(),nodes,unsafe,modules,done,active,order);
-        return List.copyOf(order);
+        var levels=new HashMap<String,Integer>();
+        var active=new LinkedHashSet<String>();
+        var waves=new TreeMap<Integer,List<FileSpec>>();
+        for(FileSpec f:files.values())visit(f.name(),nodes,unsafe,modules,levels,active,waves);
+        var batches=new ArrayList<List<FileSpec>>();
+        int total=0;
+        for(var wave:waves.values()){
+            total+=wave.size();
+            for(int i=0;i<wave.size();i+=INSTALL_WIDTH)
+                batches.add(List.copyOf(wave.subList(i,Math.min(i+INSTALL_WIDTH,wave.size()))));
+        }
+        return new InstallPlan(List.copyOf(batches),total);
     }
-    private void visit(String name,Map<String,Node> nodes,Set<String> unsafe,BundledModules modules,Set<String> done,
-                       Set<String> active,List<FileSpec> order)throws IOException{
-        if(done.contains(name))return;
+    // A preserved provider does not need a write but still carries the levels
+    // of its prerequisites through to every consumer.
+    private int visit(String name,Map<String,Node> nodes,Set<String> unsafe,BundledModules modules,
+                      Map<String,Integer> levels,Set<String> active,Map<Integer,List<FileSpec>> waves)throws IOException{
+        Integer known=levels.get(name);
+        if(known!=null)return known;
         if(!active.add(name))throw skip("Dependency cycle "+active+" -> "+name);
         if(active.size()>256||unsafe.contains(name))throw skip("Unsafe or excessive dependency chain at "+name);
         Node node=nodes.get(name);
@@ -982,52 +1043,114 @@ class Installer extends Resolver implements AutoCloseable {
                 if(!accepts(rule,offered))throw skip("Incompatible provider "+id+" for "+name);
                 matches.add(other.getKey());
             }
-            if(matches.size()!=1)throw skip("Missing or ambiguous Fabric provider "+id+" for "+name);
+            if(matches.size()!=1)throw skip("Missing or ambiguous Fabric provider "+id+" for "+name+" (providers "+matches+")");
             if(!matches.contains(name))edges.addAll(matches);
         }
-        for(String child:edges)visit(child,nodes,unsafe,modules,done,active,order);
+        int level=0;
+        for(String child:edges)
+            level=Math.max(level,visit(child,nodes,unsafe,modules,levels,active,waves));
         active.remove(name);
-        done.add(name);
-        if(node.selected!=null&&!reused.contains(node.selected.id()))order.add(node.selected);
+        if(node.selected!=null&&!reused.contains(node.selected.id())){
+            level++;
+            waves.computeIfAbsent(level,k->new ArrayList<>()).add(node.selected);
+        }
+        levels.put(name,level);
+        return level;
+    }
+
+    private static final class Pending {
+        final FileSpec file;
+        PinnedDirectory.Scratch source;
+        boolean attempted,published;
+        Pending(FileSpec file){this.file=file;}
+    }
+    // Each task owns one slot. The coordinator alone updates the verified
+    // snapshot, reports progress and decides whether the next batch may start.
+    private final class Batch implements AutoCloseable {
+        final List<Pending> slots;
+        Batch(List<FileSpec> files){slots=files.stream().map(Pending::new).toList();}
+        void commit(PreviewWork pool)throws Exception{
+            var prepared=pool.batch(slots,slot->{
+                FileSpec f=slot.file;
+                byte[] bytes=staged.get(f.name());
+                if(bytes==null||!digest(bytes,f.hash().length()).equals(f.hash()))throw skip("Staging changed");
+                slot.source=new PinnedDirectory.Scratch(bytes);
+                return true;
+            });
+            for(var result:prepared)result.get();
+            for(var slot:slots){beforePublication(slot.file.name());directory.current();}
+            recheck();
+            var writes=pool.batch(slots,slot->{
+                slot.attempted=true;
+                directory.publish(slot.file.name(),slot.source,()->atExclusiveWrite(slot.file.name()));
+                slot.published=true;
+                return true;
+            });
+            // All writes have joined. Even if one failed, verify the files its
+            // siblings created and report them before stopping the installation.
+            var checks=pool.batch(slots,slot->{
+                FileSpec f=slot.file;
+                if(!slot.published)return null;
+                var written=directory.find(f.name());
+                if(written==null||!written.regular()||!ManagedJars.hash(directory.read(f.name(),written,LIMIT),"SHA-512").equals(f.hash()))
+                    throw skip("Published file changed. Stop and review "+f.name());
+                return new Observed(written,null,null,f.hash());
+            });
+            Exception failure=null;
+            for(int i=0;i<slots.size();i++){
+                String name=slots.get(i).file.name();
+                try{
+                    writes.get(i).get();
+                    installed.put(name,checks.get(i).get());
+                }catch(Exception e){
+                    if(failure==null)failure=e;
+                    else failure.addSuppressed(e);
+                }
+            }
+            try{
+                for(var slot:slots)if(installed.containsKey(slot.file.name()))afterPublication(slot.file.name());
+                recheck();
+            }catch(Exception changed){
+                if(failure==null)throw changed;
+                failure.addSuppressed(changed);
+            }
+            if(failure!=null)throw failure;
+            int count=installed.size()-slots.size();
+            for(var slot:slots)log.accept("INSTALLED  "+slot.file.name()+"   ("+(++count)+" / "+approvedOrder.total()+")");
+        }
+        public void close()throws IOException{
+            IOException failure=null;
+            for(var slot:slots)if(slot.source!=null)try{slot.source.close();}
+            catch(IOException e){if(failure==null)failure=e;else failure.addSuppressed(e);}
+            if(failure!=null)throw failure;
+        }
     }
     synchronized void install()throws Exception{
         if(attempted)throw skip("Preview already consumed");
         attempted=true;
         recheck();
         if(approvedOrder==null||!approvedOrder.equals(publicationOrder()))throw skip("Missing or changed preview");
-        String pending="";
-        try{
-            for(FileSpec f:approvedOrder){
-                pending=f.name();
-                commit(f);
-                pending="";
+        Batch pending=null;
+        try(var pool=new PreviewWork()){
+            log.accept("Installing "+approvedOrder.total()+" files in "+approvedOrder.batches().size()+
+                " groups, up to "+INSTALL_WIDTH+" at once. Checking the mods folder before and after each group.");
+            for(var files:approvedOrder.batches()){
+                pending=new Batch(files);
+                try(var batch=pending){batch.commit(pool);}
+                pending=null;
             }
             recheck();
         }catch(Exception failure){
             // No delete-by-identity primitive. Never roll back by filename.
-            String uncertain=pending.isEmpty()||installed.containsKey(pending)?"":" Check possible additional write ["+pending+"].";
-            String warning="Installation stopped. Verified writes "+installed.keySet()+"."+uncertain+
+            var uncertain=new ArrayList<String>();
+            if(pending!=null)for(var slot:pending.slots)
+                if(slot.attempted&&!installed.containsKey(slot.file.name()))uncertain.add(slot.file.name());
+            String warning="Installation stopped. Verified writes "+installed.keySet()+"."+
+                (uncertain.isEmpty()?"":" Check possible additional writes "+uncertain+".")+
                 " Preserve files and preview again. "+failure.getMessage();
             log.accept(warning);
             throw new IOException(warning,failure);
         }
-    }
-    private void commit(FileSpec f)throws Exception{
-        byte[] bytes=staged.get(f.name());
-        if(bytes==null||!digest(bytes,f.hash().length()).equals(f.hash()))throw skip("Staging changed");
-        try(var source=new PinnedDirectory.Scratch(bytes)){
-            directory.publish(f.name(),source,()->{
-                beforePublication(f.name());
-                recheck();
-            });
-        }
-        var written=directory.find(f.name());
-        if(written==null||!written.regular()||!ManagedJars.hash(directory.read(f.name(),written,LIMIT),"SHA-512").equals(f.hash()))
-            throw skip("Published file changed. Stop and review "+f.name());
-        installed.put(f.name(),new Observed(written,null,null,f.hash()));
-        afterPublication(f.name());
-        recheck();
-        log.accept("INSTALLED  "+f.name());
     }
     static String hotbar(Path src,Path root,String game)throws IOException{
         return hotbar(src,root,game,()->{});

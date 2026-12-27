@@ -230,7 +230,10 @@ final class OneClientTests {
                 if(++count==2)Files.write(file,new byte[]{1});
             }
         }){
-            for(String name:List.of("alpha","beta","gamma"))t.offer(name,Tests.jar(name,""));
+            // Force separate dependency levels to exercise drift between groups.
+            t.offer("alpha",Tests.jar("alpha",""));
+            t.offer("beta",Tests.jar("beta",""),new Resolver.Need("alpha",""));
+            t.offer("gamma",Tests.jar("gamma",""),new Resolver.Need("beta",""));
             t.prepare();
             reject(t::install,"Target changed");
             Tests.check(t.count==2&&Files.isRegularFile(mods.resolve("alpha.jar"))&&

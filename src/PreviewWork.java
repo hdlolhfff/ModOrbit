@@ -5,7 +5,9 @@ import java.util.concurrent.*;
 // Only independent reads and inspections run here. Join a bounded batch before
 // the resolver mutates ownership, exclusions, dependencies or staged files.
 final class PreviewWork implements AutoCloseable {
-    static final int PAGES=6, PAGE_WINDOW=24, ARCHIVES=3;
+    static final int PAGES=8, PAGE_WINDOW=32;
+    // Leave headroom for nested archives and the rest of the staged plan.
+    static final int ARCHIVES=(int)Math.clamp(Runtime.getRuntime().maxMemory()/(768L<<20),1,5);
     interface Task<I,O> { O run(I input)throws Exception; }
     record Result<T>(T value,Exception failure){
         T get()throws Exception{

@@ -1,9 +1,18 @@
-name: ModOrbit 5.0 Windows standalone
+name: ModOrbit 5.3 Windows standalone
 on:
   push:
-    branches: [main, release/modorbit-5.0]
-    paths: ['src/**', 'inventory.json', '.github/workflows/version-5.yml', 'windows/**', 'standalone/build.py', 'build.cmd']
+    branches: [main]
+    paths: ['src/**', 'inventory.json', '.github/workflows/version-5.yml', 'windows/**', 'standalone/**', 'build.cmd']
   workflow_dispatch:
+    inputs:
+      mac_asset:
+        description: Private Mac release ZIP asset ID
+        type: string
+        required: true
+      mac_sha256:
+        description: Expected SHA-256 of the Mac release ZIP
+        type: string
+        required: true
 permissions:
   contents: read
 jobs:
@@ -18,6 +27,29 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Load matching personal preset for release builds
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_ASSET: ${{ inputs.mac_asset }}
+          MAC_SHA256: ${{ inputs.mac_sha256 }}
+        shell: python
+        run: |
+          import hashlib, io, os, pathlib, re, subprocess, zipfile
+          asset = os.environ["MAC_ASSET"]
+          if not re.fullmatch("[0-9]+", asset):
+              raise ValueError("Expected a release asset ID")
+          url = f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases/assets/{asset}'
+          data = subprocess.check_output(["gh", "api", "-H", "Accept: application/octet-stream", url])
+          if hashlib.sha256(data).hexdigest() != os.environ["MAC_SHA256"]:
+              raise ValueError("Mac ZIP checksum mismatch")
+          path = pathlib.Path("presets/1.21.11/hotbar.nbt")
+          with zipfile.ZipFile(io.BytesIO(data)) as archive:
+              jar = archive.read("Mod-Orbit-Version-5.3.app/Contents/app/ModOrbit.jar")
+          with zipfile.ZipFile(io.BytesIO(jar)) as app:
+              hotbar = app.read(path.as_posix())
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_bytes(hotbar)
       - name: Build standalone Windows x64 executable
         shell: pwsh
         run: |
@@ -26,8 +58,27 @@ jobs:
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           & .\build.cmd package
           exit $LASTEXITCODE
+      - name: Check packaged preset, concurrent writes and EXE startup
+        shell: pwsh
+        run: |
+          if (Test-Path presets/1.21.11/hotbar.nbt) {
+            python -c "import pathlib,zipfile; p=pathlib.Path('presets/1.21.11/hotbar.nbt'); assert zipfile.ZipFile('dist/ModOrbit.jar').read(p.as_posix())==p.read_bytes()"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $files = Get-ChildItem src\*.java | Where-Object Name -ne 'PinnedDirectory.java'
+          javac -proc:none --release 25 -encoding UTF-8 -d work\checks $files.FullName windows\PinnedDirectory.java
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($test in 'ParallelInstallChecks','PortableChecks','ReleaseChecks') {
+            java --enable-native-access=ALL-UNNAMED -Xmx3g -cp "dist\ModOrbit.jar;work\checks" $test
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $png = Join-Path $env:RUNNER_TEMP "modorbit-smoke.png"
+          $p = Start-Process -FilePath .\dist\Mod-Orbit-Version-5.3.exe -ArgumentList '--smoke', ('"' + $png + '"') -PassThru
+          if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0 -or !(Test-Path $png)) { throw "EXE startup check failed" }
+          Get-FileHash dist\Mod-Orbit-Version-5.3.exe
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: windows-x64
-          path: dist/Mod-Orbit-Version-5.0.exe
+          path: dist/Mod-Orbit-Version-5.3.exe
           if-no-files-found: error

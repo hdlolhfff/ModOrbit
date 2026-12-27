@@ -98,8 +98,8 @@ final class PresetReview {
             }
             return fields.isEmpty()?State.SAME:State.CHANGE;
         }
-        State worldEdit(String key,String before,String after,List<Field> fields){
-            if(!mod("worldeditcui"))return State.NO_MOD;
+        State control(String key,String before,String after,List<Field> fields){
+            if(key.equals("key_key.worldeditcui.clear")&&!mod("worldeditcui"))return State.NO_MOD;
             if(inventory.mods.containsKey("oneconfig")){
                 String file=PresetFiles.MIRROR;
                 if(!mod("oneconfig")||inventory.profileFolder==null)return State.PROFILE;
@@ -168,8 +168,8 @@ final class PresetReview {
             }
             if(key.equals("soundDevice")&&before.isEmpty())return State.SAME;
             if(!valid.test(before)||!after.isEmpty()&&!valid.test(after))return State.INVALID;
-            if(key.equals("key_key.worldeditcui.clear")){
-                State result=worldEdit(key,before,after,fields);
+            if(key.startsWith("key_key.")&&!same(before,after)){
+                State result=control(key,before,after,fields);
                 if(result!=State.CHANGE)return result;
             }
             fields.add(new Field(path,key,before,after));

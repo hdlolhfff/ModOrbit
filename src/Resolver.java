@@ -54,7 +54,7 @@ class Resolver {
         HttpURLConnection c=transport.connect(uri);
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(10000);c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent","ModOrbit/1.0 (local desktop installer)");
+        c.setRequestProperty("User-Agent","ModOrbit/"+Diagnostics.VERSION+" (local desktop installer)");
         return c;
     }
     static byte[] fetch(String url,int limit,Transport transport)throws IOException{
@@ -73,16 +73,50 @@ class Resolver {
             throw skip("Unexpected redirect from "+c.getURL().getHost());
         }
         try(var in=c.getInputStream()){
-            byte[] data=in.readNBytes(limit+1);
-            if(data.length>limit)throw new IOException("Size limit exceeded");
-            return data;
+            return readLimited(in,limit,c.getContentLengthLong());
         }
+    }
+    // Avoid a single large readNBytes loop on compressed archives. Check
+    // cancellation between reads and require progress even for custom streams.
+    static byte[] readLimited(InputStream in,int limit,long expected)throws IOException{
+        if(limit<0||expected>limit)throw skip("Size limit exceeded");
+        byte[] data=new byte[expected<0?Math.min(limit,16384):(int)expected];
+        int used=0;
+        while(true){
+            PreviewWork.checkpoint();
+            if(used==data.length){
+                int next=in.read();
+                if(next<0)break;
+                if(used==limit||expected>=0)throw skip("Size limit exceeded");
+                data=Arrays.copyOf(data,(int)Math.min(limit,Math.max(1,2L*used)));
+                data[used++]=(byte)next;
+                continue;
+            }
+            int count=in.read(data,used,Math.min(data.length-used,65536));
+            if(count<0)break;
+            if(count==0)throw skip("Archive read made no progress");
+            used+=count;
+        }
+        if(expected>=0&&used!=expected)throw skip("Truncated response or archive");
+        return used==data.length?data:Arrays.copyOf(data,used);
     }
     // The desktop opts into bounded parallel reads. Workers share only response
     // text and the rate-limit clock. No project selection runs on a worker.
     final PreviewWork workers=new PreviewWork();
     private Consumer<String> progress;
-    void parallelChecks(Consumer<String> progress){this.progress=Objects.requireNonNull(progress);}
+    final DownloadCache downloads=new DownloadCache();
+    void parallelChecks(Consumer<String> progress){
+        this.progress=Objects.requireNonNull(progress);
+        downloads.shareSession();
+    }
+    void indexLocal(Target target)throws IOException{
+        if(progress==null||target==null)return;
+        progress.accept("Looking for local JARs in mod folders, launcher caches and Downloads…");
+        var index=LocalMods.scan(target.mods(),target.oneClientData(),
+            java.nio.file.Path.of(System.getProperty("user.home")),Target.prism().getParent(),game);
+        downloads.useLocal(index);
+        progress.accept("Indexed "+index.count()+" local JARs. Only exact SHA-512 matches can be reused.");
+    }
     int archiveBatch(){return progress==null?1:PreviewWork.ARCHIVES;}
     Map<String,String> cache=new ConcurrentHashMap<>();
     private final AtomicLong nextRequest=new AtomicLong();
@@ -108,15 +142,18 @@ class Resolver {
             waitForService();
             var request=configured(Resolver::open,checkedUri(url));
             request.setRequestProperty("Accept-Encoding","gzip");
+            var prior=downloads.prior(url);
+            if(prior!=null)request.setRequestProperty("If-None-Match",prior.tag());
             boolean finished=false;
             try{
                 int code=request.getResponseCode();
+                if(code==304&&prior!=null)return downloads.confirmed(prior);
                 if(code==429){
                     int seconds=request.getHeaderFieldInt("Retry-After",request.getHeaderFieldInt("X-Ratelimit-Reset",5));
                     long resume=System.currentTimeMillis()+1000L*Math.max(1,seconds)+250;
-                    long prior=nextRequest.getAndAccumulate(resume,Math::max);
+                    long previousDelay=nextRequest.getAndAccumulate(resume,Math::max);
                     if(attempt>=1)throw new Busy("Modrinth rate limit (HTTP 429). Try again later.");
-                    if(prior<=System.currentTimeMillis()&&progress!=null)progress.accept("Modrinth is busy. Waiting before retrying…");
+                    if(previousDelay<=System.currentTimeMillis()&&progress!=null)progress.accept("Modrinth is busy. Waiting before retrying…");
                 }else if(code==408||code>=500){
                     if(attempt>=1)throw new IOException("Modrinth returned HTTP "+code);
                     nextRequest.accumulateAndGet(System.currentTimeMillis()+750,Math::max);
@@ -127,12 +164,14 @@ class Resolver {
                     byte[] bytes=readResponse(request,24000000);
                     if("gzip".equalsIgnoreCase(coding)){
                         try(var in=new java.util.zip.GZIPInputStream(new ByteArrayInputStream(bytes))){
-                            bytes=in.readNBytes(24000001);
-                            if(bytes.length>24000000)throw skip("Metadata size limit exceeded");
+                            bytes=readLimited(in,24000000,-1);
                         }
                     }else if(coding!=null&&!"identity".equalsIgnoreCase(coding)){
                         throw skip("Unsupported metadata encoding");
                     }
+                    String policy=Objects.toString(request.getHeaderField("Cache-Control"),"");
+                    if(!policy.toLowerCase(Locale.ROOT).contains("no-store"))
+                        downloads.remember(url,request.getHeaderField("ETag"),bytes);
                     finished=true;
                     return bytes;
                 }
@@ -751,10 +790,16 @@ class Resolver {
                 !primary.getFirst().str("file_type").isBlank())throw skip("Ambiguous or missing primary JAR");
         return primary.getFirst();
     }
+    static long fileSize(Json file){
+        try{
+            long size=Long.parseLong(file.str("size"));
+            return size>0&&size<=LIMIT?size:-1;
+        }catch(NumberFormatException unknown){return -1;}
+    }
     record FileSpec(String id,String version,String name,String url,String hash,
-                    List<Need> needs,List<Need> conflicts,List<Embedded> artifacts){
+                    List<Need> needs,List<Need> conflicts,List<Embedded> artifacts,long size){
         FileSpec(String id,String version,String name,String url,String hash,List<Need> needs,List<Need> conflicts){
-            this(id,version,name,url,hash,needs,conflicts,List.of());
+            this(id,version,name,url,hash,needs,conflicts,List.of(),-1);
         }
     }
     final String game,loader;
@@ -1010,7 +1055,7 @@ class Resolver {
                         continue versions;
                     }
                 }
-                FileSpec selected=new FileSpec(id,v.str("id"),f.str("filename"),f.str("url"),hash,required,incompatible,deps.artifacts());
+                FileSpec selected=new FileSpec(id,v.str("id"),f.str("filename"),f.str("url"),hash,required,incompatible,deps.artifacts(),fileSize(f));
                 return selected;
             }
         }
@@ -1085,8 +1130,13 @@ class Resolver {
         }
         for(var entry:requests.entrySet())if(entry.getValue().size()==1)
             select(entry.getKey(),entry.getValue().iterator().next(),false);
-        for(var entry:requests.entrySet())if(entry.getValue().isEmpty())
-            select(entry.getKey(),"",false);
+        int done=0;
+        for(var entry:requests.entrySet()){
+            if(entry.getValue().isEmpty())select(entry.getKey(),"",false);
+            done++;
+            if(progress!=null&&requests.size()>16&&(done%16==0||done==requests.size()))
+                progress.accept("Resolved release requests   "+done+" / "+requests.size());
+        }
     }
     // Remember candidates deferred solely because an earlier root requested
     // another exact version. A failed payload can remove that constraint.

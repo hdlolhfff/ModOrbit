@@ -157,9 +157,15 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
             owned.addAll(SettingsIdentity.ownership(metadata(dir,name,s,LIMIT)));
         }
     }
-    private enum Scope { COPY, PRESET, GAME_ONLY, HOTBAR }
+    private enum Scope { COPY, PRESET, GAME_ONLY, OWNERSHIP }
+    static void checkNewOptions(Target t,Path confirmed)throws IOException{
+        if(!PresetVersions.destination(t))throw drift();
+        var state=new SettingsInventory(t,(cluster,path)->false,Scope.OWNERSHIP);
+        if(!state.game.equals(confirmed)||state.owned.contains(SettingsRules.OPTIONS))
+            throw new IOException("OneClient-managed options are protected.");
+    }
     static void checkHotbar(Target t,Path confirmed)throws IOException{
-        var state=new SettingsInventory(t,(cluster,path)->path.equals(confirmed),Scope.HOTBAR);
+        var state=new SettingsInventory(t,(cluster,path)->path.equals(confirmed),Scope.OWNERSHIP);
         if(!state.game.equals(confirmed)||state.owned.contains("hotbar.nbt"))
             throw new IOException("Hotbar is protected.");
     }
@@ -210,9 +216,9 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
                 verify();
                 overrides(root);
             }
-            // Hotbar ownership depends only on registration, game folder and
+            // File ownership depends only on registration, game folder and
             // overrides. Unrelated JARs and settings may be unreadable.
-            if(scope==Scope.HOTBAR){verify();return;}
+            if(scope==Scope.OWNERSHIP){verify();return;}
             listing.put(game,root.current());
             var names=new HashSet<>(root.names());
             baselineNames.put(game,Set.copyOf(names));
@@ -321,7 +327,7 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
                 if(!profileControls)presetDocuments(config,List.of(PresetFiles.MIRROR));
             }
         }
-        if((files.size()>1||files.get(SettingsRules.OPTIONS).contains("key_key.worldeditcui.clear:"))&&
+        if((files.size()>1||files.get(SettingsRules.OPTIONS).contains("key_key."))&&
             (target.hotbarRoot()==null||observe(root,"mods")!=null))scanMods();
     }
     private void scanMods()throws IOException{

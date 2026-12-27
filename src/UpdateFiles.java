@@ -1,6 +1,5 @@
 import java.io.*;
 import java.nio.file.*;
-import java.security.*;
 import java.util.*;
 import java.util.function.Consumer;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
@@ -12,14 +11,14 @@ final class UpdateFiles {
     @FunctionalInterface interface Swap { void move(Path source, Path destination)throws IOException; }
 
     static String hash(Path path,String algorithm)throws IOException{
-        MessageDigest digest;
-        try{digest=MessageDigest.getInstance(algorithm);}
-        catch(NoSuchAlgorithmException ex){throw new IllegalStateException(ex);}
-        try(var in=Files.newInputStream(path,NOFOLLOW_LINKS)){
+        try(var digest=new FileDigest(algorithm);var in=Files.newInputStream(path,NOFOLLOW_LINKS)){
             byte[] buffer=new byte[65536];
-            for(int count;(count=in.read(buffer))!=-1;)digest.update(buffer,0,count);
+            for(int count;(count=in.read(buffer))!=-1;){
+                PreviewWork.checkpoint();
+                digest.update(buffer,count);
+            }
+            return digest.finish();
         }
-        return HexFormat.of().formatHex(digest.digest());
     }
 
     static void requireHash(Path file,String expected)throws IOException{

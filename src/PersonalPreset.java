@@ -134,6 +134,8 @@ final class PersonalPreset {
         p.option("Quit shortcuts","On","quitShortcuts","true",BOOL);
         p.option("Right-click emulation","Off","ctrlClickEmulatesRightClick","false",BOOL);
         p.option("Operator items tab","On","operatorItemsTab","true",BOOL);
+        p.option("Load saved toolbar","X","key_key.loadToolbarActivator","key.keyboard.x",SettingsRules::binding);
+        p.option("Save toolbar","Not bound","key_key.saveToolbarActivator","key.keyboard.unknown",SettingsRules::binding);
         p.option("Clear WorldEdit selection","Not bound","key_key.worldeditcui.clear","key.keyboard.unknown",SettingsRules::binding);
         p.show("Clashing / not bound","0 / 87","Counts only");
 

@@ -1,5 +1,4 @@
 import javax.swing.*;
-import javax.swing.border.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
@@ -7,29 +6,25 @@ import java.awt.event.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.List;
-import java.util.stream.Stream;
 import java.io.*;
 
 public class ModOrbit extends JFrame {
-    static Color bg=new Color(16,19,21), panel=new Color(30,34,37), white=new Color(230,236,237), green=new Color(85,225,151);
+    final Dashboard dashboard;
     static final String SELECT_INSTANCE="Select instance…";
     String targetPrompt=SELECT_INSTANCE;
     Path browsedData;
     JComboBox<Target> targets=new JComboBox<>();
-    JLabel loaders=new JLabel("Fabric");
     JTextField game=new JTextField(7),build=new JTextField(7),runtime=new JTextField(7);
     List<JToggleButton> groups=new ArrayList<>();
     JTextArea output=new JTextArea(17,70);
-    JButton browse=new JButton("Browse…"),preview=new JButton("Preview & verify"),install=new JButton("Install"),bars=new JButton("Import hotbar…"),catalog=new JButton("Inventory"),refresh=new JButton("Refresh");
-    JButton checkUpdates=new JButton("Check for updates"),applyUpdates=new JButton("Apply updates");
-    JButton options=new JButton("Main options…");
-    JButton reviewManaged=new JButton("Review OneClient-managed mods");
+    JButton browse=new JButton("Browse…"),preview=new JButton("Preview & verify"),install=new JButton("Install"),refresh=new JButton("Refresh");
+    JButton checkUpdates=new JButton("Check for updates");
+    JMenuItem options=new JMenuItem("Minecraft options…"),bars=new JMenuItem("Import hotbar…");
+    JMenuItem reviewManaged=new JMenuItem("Review OneClient-managed mods");
     JLabel status=new JLabel(SELECT_INSTANCE);
     JTextField destination=new JTextField(65);
-    JPanel controls=new JPanel();
-    Installer plan;
-    InstallPreset preset;
-    ModUpdates updatePlan;
+    final PreviewClient verifier=new PreviewClient(this::log);
+    PreviewEngine.Summary plan;
     boolean busy;
     private final JButton cancelPreview=new JButton("Cancel preview");
     private Thread previewThread;
@@ -50,58 +45,21 @@ public class ModOrbit extends JFrame {
         }
     }
     Selection approved;
-    JPanel row(Component... components){
-        JPanel p=new JPanel(new FlowLayout(FlowLayout.LEFT,7,5));
-        for(Component c:components)p.add(c);
-        p.setAlignmentX(LEFT_ALIGNMENT);controls.add(p);return p;
-    }
     ModOrbit()throws Exception{
-        super("Mod-Orbit-Version-5.0");
+        super("ModOrbit "+Diagnostics.VERSION);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         getGlassPane().addMouseListener(new MouseAdapter(){});
-        addWindowListener(new WindowAdapter(){public void windowClosing(WindowEvent e){if(!busy){discard();dispose();}}});
-        var body=new JPanel(new BorderLayout(0,10));body.setBackground(bg);
-        body.setBorder(new EmptyBorder(14,16,14,16));setContentPane(body);
-        controls.setLayout(new BoxLayout(controls,BoxLayout.Y_AXIS));
-        JLabel brand=new JLabel("  ◉   MODORBIT");
-        brand.setFont(new Font("SansSerif",Font.BOLD,19));brand.setForeground(green);
-        var heading=row(brand,new JLabel("    /    Fabric  •  Java Edition            "),catalog,options,bars);
-        heading.setBorder(new MatteBorder(0,0,2,0,green));
-        targets.setPreferredSize(new Dimension(360,30));
-        var copySettings=new JButton("Settings & FPS copy…");
-        copySettings.addActionListener(e->SettingsDialog.show(this));
-        var presetButton=new JButton("Apply preset…");
-        presetButton.setToolTipText("Review the screenshot values and choose settings for dedicated Fabric instances from 1.16 through 26.4.1.");
-        presetButton.addActionListener(e->PresetDialog.show(this));
-        row(new JLabel("Target"),targets,browse,refresh,copySettings,presetButton);
-        destination.setEditable(false);
-        row(new JLabel("Mods"),destination);
-        row(new JLabel("Game"),game,new JLabel("Loader"),loaders,new JLabel("Build"),build,new JLabel("Game Java"),runtime);
-        var menu=row(new JLabel("Include   "));
-        for(String cat:Stream.concat(Resolver.CATEGORIES.stream(),Stream.of("All")).toList()){
-            var b=new JToggleButton(cat);groups.add(b);menu.add(b);
-            if(cat.equals("All"))b.setToolTipText("FPS, PvP and QoL. Excludes Mouse Tweaks and Better Block Entities.");
-            b.addItemListener(e->inputsChanged());
-        }
-        menu.add(preview);menu.add(install);install.setBackground(green);install.setForeground(Color.BLACK);install.setEnabled(false);
-        row(new JLabel("Installed mods"),checkUpdates,applyUpdates,reviewManaged);
-        body.add(controls,BorderLayout.NORTH);
-        output.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));output.setEditable(false);
-        output.setBackground(bg);output.setForeground(white);output.setMargin(new Insets(10,10,10,10));
+        addWindowListener(new WindowAdapter(){public void windowClosing(WindowEvent e){if(!busy){verifier.close();dispose();}}});
+        dashboard=new Dashboard(this,cancelPreview);
         logTimer.setRepeats(false);
-        output.setLineWrap(true);output.setWrapStyleWord(true);
-        body.add(new JScrollPane(output));status.setForeground(green);
-        var footer=new JPanel(new BorderLayout(10,0));footer.setOpaque(false);
-        footer.add(status,BorderLayout.CENTER);
         cancelPreview.setVisible(false);
         cancelPreview.addActionListener(e->{
             if(previewThread==null||cancelled)return;
             cancelled=true;
             cancelPreview.setEnabled(false);
-            status.setText("Cancelling preview… Waiting for active reads to finish.");
+            status.setText("Cancelling preview…");
             previewThread.interrupt();
         });
-        footer.add(cancelPreview,BorderLayout.EAST);body.add(footer,BorderLayout.SOUTH);
         var edits=new DocumentListener(){
             public void insertUpdate(DocumentEvent e){inputsChanged();}
             public void removeUpdate(DocumentEvent e){inputsChanged();}
@@ -154,7 +112,6 @@ public class ModOrbit extends JFrame {
             }
             catch(Exception ex){error(ex);}
         });
-        catalog.addActionListener(e->{try{discard();inventory();updateTargetActions();}catch(Exception ex){error(ex);}});
         bars.addActionListener(e->hotbar());
         reviewManaged.addActionListener(e->{
             var target=(Target)targets.getSelectedItem();
@@ -164,30 +121,29 @@ public class ModOrbit extends JFrame {
             runTask(()->log(UpdateOwnership.preview(target).review(target)));
         });
         checkUpdates.addActionListener(e->{try{previewUpdates(selection());}catch(Exception ex){error(ex);}});
-        applyUpdates.addActionListener(e->{try{applyUpdates(selection());}catch(Exception ex){error(ex);}});
         preview.addActionListener(e->{try{preview(selection());}catch(Exception ex){error(ex);}});
         install.addActionListener(e->{try{
             SettingsInventory.requireGameClosed();
             Selection selected=selection();
             if(!selected.equals(approved))throw new IOException("Selection changed. Preview again");
             if(!selected.target.installIssue().isBlank())throw new IOException(selected.target.installIssue());
-            if(yes("Install "+(plan.files.size()-plan.reused.size())+" new JARs into "+plan.mods+"?\n"+
-                   preset.details()+"\nKeep Minecraft closed. Existing mods stay untouched.")){
+            if(yes("Install "+plan.count()+" new JARs into "+selected.target.mods()+"?\n"+
+                   plan.details()+"\nKeep Minecraft closed. Existing mods stay untouched.")){
                 runTask(()->{
                     try{
-                        preset.guard(selected.target);
-                        plan.install();
-                        try{preset.apply(selected.target,this::log);}
-                        catch(Exception failure){throw new IOException("Mod installation finished. Preset incomplete. "+message(failure),failure);}
+                        verifier.install();
                     }finally{SwingUtilities.invokeLater(this::discard);}
                 });
             }
         }catch(Exception ex){error(ex);}});
-        Theme.install(this);inventory();refreshTargets();pack();setMinimumSize(getSize());setLocationRelativeTo(null);
+        setMinimumSize(new Dimension(940,666));
+        setSize(1080,700);
+        setLocationRelativeTo(null);
+        refreshTargets();
     }
     void showInstances(List<Target> found,Target previous){
         discard();
-        targetPrompt=found.isEmpty()?"No instances found. Browse for OneClient…":SELECT_INSTANCE;
+        targetPrompt=found.isEmpty()?"No instances found":SELECT_INSTANCE;
         targets.removeAllItems();
         for(Target t:found)if(t.oneClientData()!=null)targets.addItem(t);
         targets.setSelectedIndex(targets.getItemCount()==1?0:-1);
@@ -199,16 +155,18 @@ public class ModOrbit extends JFrame {
         }
         select();
         targets.repaint();
-        if(targets.getItemCount()==0)status.setText(targetPrompt);
+        if(targets.getItemCount()==0)status.setText("No instances found. Browse for OneClient…");
     }
     void refreshTargets(){
         Target previous=(Target)targets.getSelectedItem();
         try{
             Path data=browsedData!=null?browsedData:OneClient.defaultData();
             showInstances(data==null?List.of():OneClient.discover(data),previous);
-            if(targets.getItemCount()>0&&output.getText().startsWith("OneClient discovery failed"))inventory();
+            if(targets.getItemCount()>0&&output.getText().startsWith("OneClient discovery failed")){output.setText("");dashboard.inventory();}
         }catch(Exception ex){
             showInstances(List.of(),null);
+            Diagnostics.failure("Discover OneClient",ex);
+            dashboard.activity();
             String reason=Objects.toString(ex.getMessage(),"Discovery unavailable");
             targetPrompt="OneClient unavailable. Try Refresh.";
             status.setText("OneClient discovery: "+reason);
@@ -224,9 +182,9 @@ public class ModOrbit extends JFrame {
         Target t=(Target)targets.getSelectedItem();
         targets.setToolTipText(t==null?null:t.root().toString());
         game.setText(t==null?"":t.game());runtime.setText(t==null?"":t.javaVersion());build.setText(t==null?"":t.build());
-        loaders.setText(t==null?"—":t.loader().isBlank()?"Fabric":t.loader());
         destination.setText(t==null||t.mods()==null?"":t.mods().toString());
-        destination.setCaretPosition(0);
+        destination.setToolTipText(destination.getText());
+        destination.setCaretPosition(destination.getText().length());
         game.setEditable(t!=null&&t.game().isBlank());
         build.setEditable(t!=null&&t.build().isBlank()&&t.oneClientData()==null);
         runtime.setEditable(t!=null&&(t.oneClientData()==null||t.javaVersion().isBlank()));
@@ -248,26 +206,18 @@ public class ModOrbit extends JFrame {
         preview.setToolTipText(issue.isEmpty()?null:issue);
         bars.setEnabled(available&&t.hotbarRoot()!=null&&(t.game().isBlank()||PresetVersions.id(t.game())>0));
         install.setEnabled(available&&issue.isEmpty()&&t.installIssue().isBlank()&&inputs.equals(approved)&&
-            plan!=null&&preset!=null&&(plan.files.size()>plan.reused.size()||PresetVersions.id(t.game())>0&&t.oneClientData()!=null));
+            plan!=null&&(plan.count()>0||PresetVersions.id(t.game())>0&&t.oneClientData()!=null));
         checkUpdates.setEnabled(available&&t.oneClientData()!=null&&t.installIssue().isBlank());
         reviewManaged.setEnabled(t!=null&&t.oneClientData()!=null);
-        applyUpdates.setEnabled(false);
-        applyUpdates.setToolTipText("Preview only. Safe conditional replacement is unavailable.");
+        preview.putClientProperty("primary",!install.isEnabled());
+        install.putClientProperty("primary",true);
+        preview.repaint();install.repaint();
         if(t==null)status.setText(targetPrompt);
         else if(!issue.isEmpty())status.setText(issue);
         else if(!t.installIssue().isBlank())status.setText(t.installIssue());
         else if(install.isEnabled())status.setText("Review the preview before installing.");
         else if(approved!=null)status.setText("No new mods to install. Review the preview.");
         else status.setText("Ready to preview.");
-    }
-
-    void inventory()throws Exception{
-        var entries=Resolver.catalogEntries();
-        output.setText("INVENTORY   /   "+entries.size()+" entries\n\n"+
-            "OneClient can stay open. Keep Minecraft closed.\n\n");
-        for(Json m:entries)output.append(String.format("%-7s %-27s %s%s%n",m.str("category"),m.str("name"),m.str("version"),
-            Resolver.blockedName(Resolver.id(m)).isEmpty()?"":"   SKIP  Download blocked"));
-        output.setCaretPosition(0);
     }
 
     Selection currentInputs(){
@@ -287,30 +237,8 @@ public class ModOrbit extends JFrame {
         if(!issue.isEmpty())throw new IOException(issue);
         discard();output.setText(s.target.mods()+"\n"+s.game+"   "+s.loader+" "+s.build+"   Java "+s.runtime+"\n");
         runPreview(()->{
-            s.target.revalidate();
-            Installer p=new Installer(s.target,s.game,s.loader,this::log);
-            try(var workers=p.workers){
-                p.parallelChecks(this::log);
-                p.loaderVersion=s.build;p.javaVersion=s.runtime;
-                if(p.favoritaTarget())log(p.favoritaReport(p.existing.values()));
-                if(s.target.oneClientData()!=null)p.bindOwnership(UpdateOwnership.preview(s.target));
-                p.verifyGame();
-                Map<String,String> labels=new HashMap<>();
-                for(Json m:Resolver.selection(s.categories)){
-                    String id=Resolver.id(m);labels.put(id,m.str("name"));
-                    log(m.str("category")+"  "+m.str("name")+"   "+id);p.add(id,"");
-                }
-                p.prepare();
-                PreviewWork.checkpoint();
-                p.failed.forEach((k,v)->log("SKIP   "+labels.getOrDefault(k,k)+" ["+k+"]  "+v));
-                p.reused.forEach(k->log("PRESERVED   "+k+"   Identical verified active JAR"));
-                p.files.forEach((k,f)->{if(!p.reused.contains(k))log("STAGED  "+labels.getOrDefault(k,"dependency")+"  "+f.name()+"  "+f.version());});
-                log("\nPREVIEW   "+(p.files.size()-p.reused.size())+" staged (runtime untested)   /   "+p.failed.size()+" skipped   /   "+p.mods);
-                if(!s.target.installIssue().isBlank())log(s.target.installIssue());
-                preset=InstallPreset.preview(s.target,this::log);
-                log("ON INSTALL   "+preset.details());
-                plan=p;approved=s;
-            }catch(Exception|Error ex){p.close();throw ex;}
+            plan=verifier.prepare(s,false);
+            approved=s;
         });
     }
     void previewUpdates(Selection s)throws IOException{
@@ -318,25 +246,7 @@ public class ModOrbit extends JFrame {
             throw new IOException("Select an initialized OneClient Fabric cluster.");
         discard();
         output.setText("EXISTING MODS   /   "+s.target.mods()+"\n"+s.game+"   "+s.loader+" "+s.build+"   Java "+s.runtime+"\n\n");
-        runPreview(()->{
-            ModUpdates updates=new ModUpdates(s.target,s.runtime,this::log);
-            try(var workers=updates.workers){
-                updates.parallelChecks(this::log);
-                updates.preview();
-                log("Preview only. Safe conditional replacement is unavailable.");
-                updatePlan=updates;
-            }catch(Exception|Error ex){updates.close();throw ex;}
-        });
-    }
-
-    void applyUpdates(Selection s)throws IOException{
-        ModUpdates updates=updatePlan;
-        if(updates==null||!s.target.equals(updates.target)||!s.runtime.equals(updates.javaVersion))
-            throw new IOException("Selection changed. Check for updates again.");
-        if(yes("Replace "+updates.changes.size()+" verified JAR(s) in "+updates.mods+
-            "?\nClose Minecraft and OneClient first. Backups will be saved next to the mods folder.")){
-            runTask(()->{try{updates.apply();}finally{SwingUtilities.invokeLater(this::discard);}});
-        }
+        runPreview(()->verifier.prepare(s,true));
     }
 
     void hotbar(){
@@ -357,17 +267,17 @@ public class ModOrbit extends JFrame {
         }catch(Exception ex){error(ex);}
     }
     void discard(){
-        if(plan!=null)try{plan.close();}catch(IOException ex){log(ex.toString());}
-        if(updatePlan!=null)try{updatePlan.close();}catch(IOException ex){log(ex.toString());}
-        plan=null;preset=null;approved=null;updatePlan=null;
-        install.setEnabled(false);applyUpdates.setEnabled(false);
+        if(plan!=null)verifier.discard();
+        plan=null;approved=null;
+        install.setEnabled(false);
     }
     boolean yes(String text){return JOptionPane.showConfirmDialog(this,text,"ModOrbit",JOptionPane.YES_NO_OPTION)==0;}
     static String message(Exception ex){
         return ex instanceof IOException&&ex.getMessage()!=null&&!ex.getMessage().isBlank()?ex.getMessage():ex.toString();
     }
-    void error(Exception ex){JOptionPane.showMessageDialog(this,message(ex),"ModOrbit",JOptionPane.ERROR_MESSAGE);}
+    void error(Exception ex){Diagnostics.failure("Action failed",ex);JOptionPane.showMessageDialog(this,message(ex),"ModOrbit",JOptionPane.ERROR_MESSAGE);}
     void log(String text){
+        Diagnostics.info(text);
         synchronized(pendingLog){
             pendingLog.append(text).append('\n');
             if(flushPending)return;
@@ -398,18 +308,20 @@ public class ModOrbit extends JFrame {
         status.setText(cancellable?"Preparing preview…":"Working…   Keep ModOrbit open");
         var glass=(JComponent)getGlassPane();
         glass.setVisible(!cancellable);
-        for(Component row:controls.getComponents())for(Component c:((Container)row).getComponents())c.setEnabled(false);
+        dashboard.busy(true);
+        Diagnostics.info(cancellable?"Preview started":"Operation started");
         long started=System.nanoTime();
         var clock=new javax.swing.Timer(1000,e->{
-            if(busy&&!cancelled&&previewThread!=null){
+            if(busy&&!cancelled){
                 long seconds=(System.nanoTime()-started)/1_000_000_000L;
-                status.setText("Checking mods…    "+seconds/60+" min "+seconds%60+" sec");
+                String activity=!cancellable?"Working…   Keep ModOrbit open":verifier.compatibilityMode()?"Checking mods in compatibility mode…":"Checking mods…";
+                status.setText(activity+"    "+seconds/60+" min "+seconds%60+" sec");
             }
         });
         Thread worker=Thread.ofPlatform().name(cancellable?"ModOrbit preview":"ModOrbit task").unstarted(()->{
             boolean completed=false;
             try{job.execute();completed=true;}
-            catch(Exception e){if(!cancelled)log("ERROR  "+message(e));}
+            catch(Exception e){if(!cancelled){Diagnostics.failure("Background task",e);log("ERROR  "+message(e));}}
             catch(Error failure){log("ERROR  "+failure);throw failure;}
             finally{
                 boolean success=completed;
@@ -420,7 +332,8 @@ public class ModOrbit extends JFrame {
                     else if(cancellable)log("Total elapsed   "+(System.nanoTime()-started)/1_000_000+" ms");
                     flushLog();
                     busy=false;glass.setVisible(false);
-                    for(Component row:controls.getComponents())for(Component c:((Container)row).getComponents())c.setEnabled(true);
+                    dashboard.busy(false);
+                    Diagnostics.info("Completed success="+success+" cancelled="+cancelled+" elapsedMs="+(System.nanoTime()-started)/1_000_000);
                     updateTargetActions();
                     if(cancelled)status.setText("Preview cancelled. Ready to preview again.");
                     else if(!success)status.setText("Stopped. See the error above.");
@@ -429,14 +342,24 @@ public class ModOrbit extends JFrame {
             }
         });
         if(cancellable){
-            previewThread=worker;cancelPreview.setVisible(true);cancelPreview.setEnabled(true);clock.start();
+            previewThread=worker;cancelPreview.setVisible(true);cancelPreview.setEnabled(true);
         }
+        clock.start();
         worker.start();
     }
     public static void main(String[] args){
+        if(args.length==1&&PreviewWorker.MODE.equals(args[0])){
+            try{PreviewWorker.run();}catch(IOException failure){System.err.println(failure);}
+            return;
+        }
+        Diagnostics.start();
+        if(args.length>0&&args[0].equals("--smoke")&&System.getProperty("os.name").startsWith("Mac")){
+            try{PreviewClient.smoke();}catch(Exception failure){failure.printStackTrace();System.exit(1);}
+        }
         SwingUtilities.invokeLater(()->{
             try{
                 UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
+                Diagnostics.watchUi();
                 var app=new ModOrbit();app.setVisible(true);
                 if(args.length>0&&args[0].equals("--smoke")){if(args.length>1){
                     app.groups.get(0).doClick();app.groups.getLast().doClick();
@@ -444,7 +367,7 @@ public class ModOrbit extends JFrame {
                     app.paint(img.createGraphics());javax.imageio.ImageIO.write(img,"png",new File(args[1]));
                 }
                 app.dispose();System.out.println("GUI initialized");}
-            }catch(Exception e){e.printStackTrace();System.exit(1);}
+            }catch(Exception e){Diagnostics.failure("Startup",e);e.printStackTrace();System.exit(1);}
         });
     }
 }

@@ -243,17 +243,32 @@ final class PinnedDirectory implements AutoCloseable {
             }
         }
     }
+    private void publishingDirectory()throws IOException{
+        if(closed)throw new IOException("Directory closed");
+        int fresh=walk(path);
+        try{
+            // Each concurrent clone can change ctime between these two stats.
+            // Require the pinned identity on every sample and a stable pair.
+            for(int i=0;i<8;i++){
+                var pathStamp=stat(fresh);
+                var pinned=stat(fd);
+                if(!id.equals(pathStamp.id())||!id.equals(pinned.id()))break;
+                if(pathStamp.equals(pinned))return;
+            }
+            throw new IOException("Directory changed: "+path);
+        }finally{release(fresh);}
+    }
     void publish(String name,Scratch source,Check check)throws IOException{
         try(Arena a=Arena.ofConfined()){
             var dest=a.allocateFrom(leaf(name));
             if(find(name)!=null)throw new FileAlreadyExistsException(name);
             check.run();
-            current();
+            publishingDirectory();
             source.check();
             // Exclusive, atomic clone from an open fd. Never fall back to move, copy or replace.
             if(call(Lib.CLONE,source.file,fd,dest,0)!=0)
                 throw new IOException("Exclusive descriptor clone failed (same clone-capable volume required): "+name);
-            current();
+            publishingDirectory();
         }
     }
     // Production primitives. No pathname replacement fallback and no unlink.

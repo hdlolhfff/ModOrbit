@@ -12,10 +12,15 @@ for f in src/*.java; do
     esac
 done
 javac -proc:none --release 25 -encoding UTF-8 -d "$scratch/classes" "${sources[@]}"
+bar=presets/1.21.11/hotbar.nbt
+if [ -f "$bar" ]; then
+    mkdir -p "$scratch/classes/presets/1.21.11"
+    cp "$bar" "$scratch/classes/$bar"
+fi
 jar --create --file "$scratch/input/ModOrbit.jar" --main-class ModOrbit -C "$scratch/classes" . inventory.json
 cp "$scratch/input/ModOrbit.jar" dist/
 if [ "${1:-}" = package ]; then
-    jpackage --type app-image --name ModOrbit --app-version 5.0 --input "$scratch/input" --main-jar ModOrbit.jar \
+    jpackage --type app-image --name ModOrbit --app-version 5.3 --input "$scratch/input" --main-jar ModOrbit.jar \
       --dest "${2:-packages}" --add-modules java.desktop,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED" \
-      --java-options "-XX:TieredStopAtLevel=1"
+      --java-options "-XX:TieredStopAtLevel=1" --java-options "-XX:CompileCommand=exclude,java.lang.StringLatin1::indexOfChar"
 fi

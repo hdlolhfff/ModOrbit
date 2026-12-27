@@ -122,6 +122,7 @@ class ModUpdates extends Resolver implements AutoCloseable {
         Map<String,Json> sources=hashes.isEmpty()?Map.of():lookup(hashes.stream().distinct().toList());
         sources.values().forEach(this::checkInstalledEvidence);
         requireCompleteDiscovery();
+        if(!installed.isEmpty())indexLocal(target);
         for(int round=0;round<32;round++){
             plannedAt=evidenceGeneration();
             remaining.clear();
@@ -168,11 +169,20 @@ class ModUpdates extends Resolver implements AutoCloseable {
         Target.validateMods(mods);
         if(Files.notExists(mods,NOFOLLOW_LINKS))return state;
         try(var stream=Files.list(mods)){
-            for(Path path:stream.sorted().toList()){
-                String name=path.getFileName().toString();
-                if(!name.toLowerCase(Locale.ROOT).matches(".+[.]jar([.]disabled)?"))continue;
-                String hash=Files.isRegularFile(path,NOFOLLOW_LINKS)?UpdateFiles.hash(path,"SHA-512"):"";
-                if(state.putIfAbsent(name,hash)!=null)throw skip("Ambiguous JAR filenames: "+name);
+            var paths=stream.filter(path->{
+                String name=path.getFileName().toString().toLowerCase(Locale.ROOT);
+                return name.endsWith(".jar")||name.endsWith(".jar.disabled");
+            }).sorted().toList();
+            for(int start=0;start<paths.size();start+=PreviewWork.PAGE_WINDOW){
+                var group=paths.subList(start,Math.min(paths.size(),start+PreviewWork.PAGE_WINDOW));
+                var results=workers.batch(group,path->Files.isRegularFile(path,NOFOLLOW_LINKS)
+                    ?UpdateFiles.hash(path,"SHA-512"):"");
+                for(int i=0;i<group.size();i++){
+                    String name=group.get(i).getFileName().toString();
+                    var result=results.get(i);
+                    if(result.failure()!=null)throw new IOException("Cannot check "+name,result.failure());
+                    if(state.putIfAbsent(name,result.value())!=null)throw skip("Ambiguous JAR filenames: "+name);
+                }
             }
         }
         return state;
@@ -276,8 +286,8 @@ class ModUpdates extends Resolver implements AutoCloseable {
     private record Request(Installed old,Json version,Json jar,String hash){}
     private record Inspection(Installer.Mod mod,Exception invalid){}
     private Inspection inspectUpdate(Request request)throws IOException{
-        byte[] data=download(request.jar().str("url"));
-        if(!verified(data,request.hash()))throw skip("Download SHA-512 mismatch.");
+        String url=request.jar().str("url");
+        byte[] data=downloads.archive(url,request.hash(),request.jar().str("filename"),fileSize(request.jar()),()->download(url));
         try{return new Inspection(Installer.inspect(data),null);}
         catch(IOException|RuntimeException ex){return new Inspection(null,ex);}
     }
@@ -397,12 +407,6 @@ class ModUpdates extends Resolver implements AutoCloseable {
     }
 
     byte[] download(String url)throws IOException{return fetch(url,LIMIT);}
-
-    private static boolean verified(byte[] data,String hash)throws IOException{
-        if(data==null||data.length>LIMIT)return false;
-        try{return Installer.digest(data,128).equals(hash);}
-        catch(Exception ex){throw new IOException("Cannot verify candidate digest",ex);}
-    }
 
     private Map<String,Set<String>> runtimeProviders(){
         return new HashMap<>(Map.of("minecraft",Set.of(game),"fabricloader",Set.of(target.build()),"java",Set.of(javaVersion)));
@@ -551,5 +555,5 @@ class ModUpdates extends Resolver implements AutoCloseable {
         throw skip("Replacement disabled: cannot guarantee the original file identity at swap");
     }
 
-    @Override public void close()throws IOException{changes.clear();}
+    @Override public void close()throws IOException{workers.close();changes.clear();}
 }

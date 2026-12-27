@@ -1,11 +1,10 @@
 import java.io.*;
 import java.nio.file.*;
-import java.security.*;
 import java.util.*;
 
 
 final class ManagedJars {
-    record Verified(Path destination,PinnedDirectory.Stamp file,byte[] bytes) {}
+    record Verified(Path destination,PinnedDirectory.Stamp file,byte[] bytes,String sha1) {}
     private final PinnedDirectory.Stamp manifestId;
     private final Path data,manifest;
     private final String clusterId;
@@ -69,16 +68,20 @@ final class ManagedJars {
     }
 
     static String hash(byte[] bytes,String algorithm)throws IOException{
-        try{return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(bytes));}
-        catch(NoSuchAlgorithmException ex){throw new IOException(ex);}
+        try(var digest=new FileDigest(algorithm)){
+            digest.update(bytes);
+            return digest.finish();
+        }
     }
 
-    void checkBytes(String name,byte[] bytes)throws IOException{
+    String checkBytes(String name,byte[] bytes)throws IOException{
         String expected=entries.get(name);
         if(expected==null&&entries.keySet().stream().anyMatch(name::equalsIgnoreCase))
             throw new IOException("Case-mismatched managed JAR");
-        if(expected!=null&&!expected.equalsIgnoreCase(hash(bytes,"SHA-1")))
-            throw new IOException("OneClient hash mismatch: "+name);
+        if(expected==null)return null;
+        String actual=hash(bytes,"SHA-1");
+        if(!expected.equalsIgnoreCase(actual))throw new IOException("OneClient hash mismatch: "+name);
+        return actual;
     }
 
     private static IOException untrusted(String name,String reason){
@@ -137,11 +140,11 @@ final class ManagedJars {
             if(!expectedSize.isEmpty()&&!expectedSize.equals(Long.toString(stamp.size())))
                 throw untrusted(name,"cached file size differs from the OneClient record");
             byte[] bytes=parent.read(name,stamp,Resolver.LIMIT,hook);
-            checkBytes(name,bytes);
+            String sha1=checkBytes(name,bytes);
             if(!dest.equals(dir.link(name,link)))throw new IOException("OneClient link changed: "+name);
             parent.require(name,stamp);
             parent.current();
-            return new Verified(dest,stamp,bytes);
+            return new Verified(dest,stamp,bytes,sha1);
         }
     }
 }

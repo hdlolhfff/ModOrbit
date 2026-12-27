@@ -179,19 +179,28 @@ final class PinnedDirectory implements AutoCloseable {
     static final class Scratch implements AutoCloseable {
         final byte[] data;
         private Path archive;
+        private boolean closed;
+        void check()throws IOException{
+            if(closed)throw new IOException("Staging changed");
+        }
         Scratch(byte[] bytes){data=bytes;}
         Path archive()throws IOException{
+            check();
             if(archive==null){
                 Path p=Path.of(System.getProperty("java.io.tmpdir")).resolve("modorbit-"+UUID.randomUUID()+".jar");
                 write(p,data);archive=p;
             }
             return archive;
         }
-        public void close()throws IOException{if(archive!=null)Files.deleteIfExists(archive);}
+        public void close()throws IOException{
+            if(closed)return;
+            closed=true;
+            if(archive!=null)Files.deleteIfExists(archive);
+        }
     }
     void publish(String name,Scratch source,Check check)throws IOException{
         if(find(name)!=null)throw new FileAlreadyExistsException(name);
-        check.run();current();
+        check.run();current();source.check();
         // CreateHardLink is exclusive. Keep staging outside the active mods list.
         Path tmp=path.resolve(".modorbit-"+UUID.randomUUID()+".tmp");
         write(tmp,source.data);

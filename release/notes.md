@@ -1,10 +1,17 @@
-ModOrbit 5.0 for OneClient Fabric instances.
+## Mod-Orbit-Version-5.3
 
-- Removes Mod Loading Screen from every selection and blocks it as a new dependency. Existing installations are preserved. Disable an already installed copy in OneClient if needed.
-- FPS, PvP, QoL, combinations and All include personal settings and a compatible local saved hotbar when you confirm Install. Review the destination first. Changes to shared settings apply to every instance sharing that directory.
-- Backs up replaced files, keeps unverifiable or managed settings untouched and reports unavailable values. Hotbars must match the game data version. The main OneClient hotbar is the default source. A version-specific file in `modorbit-hotbars/<game>/hotbar.nbt` under the OneClient data folder takes priority.
-- Reuses verified work within each preview. Supports cancellation during preview.
+- Install up to five independent mods at once, depending on available Java memory. ModOrbit verifies each group before installing mods that depend on it.
+- Reuse matching local JARs from launcher folders, caches and Downloads after verifying the selected release and SHA-512 hash.
+- Browse the redesigned inventory and activity views, and open local diagnostic logs from the toolbar.
+- On Mac, preview runs in a separate process in compatibility mode. A stalled preview can retry once. Installations never restart automatically.
 
-**Downloads** — Extract the ZIP for the Apple Silicon .app or run the standalone Windows x64 .exe. Both include Java. The Mac build is ad-hoc signed and unnotarized. The Windows executable is unsigned.
+### Downloads
 
-**Build only.** Runtime and Minecraft compatibility testing is pending. Close Minecraft before installing. Keep backups.
+- **Apple Silicon Mac** — Extract `Mod-Orbit-Version-5.3-macOS-arm64.zip` and open the app. It is ad-hoc signed and unnotarized.
+- **Windows x64** — Run `Mod-Orbit-Version-5.3.exe`. It is unsigned.
+
+Both downloads include Java, the personal settings preset and the Minecraft 1.21.11 saved hotbar. The source archives omit the personal hotbar. Keep the personalized builds private.
+
+Close Minecraft before installing. Check the destination in **Preview & verify**. Every selection applies compatible settings and a matching hotbar to supported OneClient instances on confirmation. Shared folders affect every instance using them. ModOrbit backs up replaced settings and hotbars.
+
+An existing preview regression test for a late version pin still fails when a blocked release is rejected. Check the preview for skipped mods. Minecraft gameplay compatibility has not been verified for every combination.

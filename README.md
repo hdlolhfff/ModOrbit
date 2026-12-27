@@ -1,10 +1,28 @@
-# ModOrbit 5.0
+# ModOrbit 5.3
 
 ModOrbit previews and installs client mods into existing Minecraft Java Edition Fabric instances.
 
-## Run ModOrbit
+## Getting started
 
-Download the [5.0 release](https://github.com/hdlolhfff/ModOrbit/releases/tag/5.0). On Apple Silicon, extract the ZIP and open the .app. On Windows x64, run the standalone EXE. Both include Java. The Mac app uses an ad-hoc signature and has no notarization. The EXE is unsigned. Compare your download with `SHA256SUMS.txt` before opening it.
+Choose an instance in the sidebar, select categories and click **Preview & verify**. **Inventory** searches the bundled catalog. **Activity** shows the actual selection for your instance. **Tools** contains preset, options, settings copy, hotbar and managed mod actions.
+
+**Open logs** shows local diagnostics in `~/Library/Logs/ModOrbit/`. Logs rotate at about 2 MiB with three previous files. Logs include mod filenames, task timing, errors and stack traces. Review them before sharing. No diagnostic files are uploaded. Repeated previews in one session can reuse hash-verified downloads. A new session starts with an empty cache.
+
+On macOS a separate Java process starts in interpreted mode for both preview and install to avoid stalls seen with JIT compilation. This can take several minutes. Cancel stops the preview process. If that process exits unexpectedly or stops signalling for 12 seconds during preview, the window retries once. Installation always requires confirmation and never retries automatically. After an interrupted install, use **Preview & verify** again to check existing files before adding missing ones.
+
+### Parallel installs
+
+On Apple Silicon Macs and Windows x64, Install groups independent JARs by dependency order and writes up to five at once, depending on the Java heap limit. A mod waits for its providers to pass verification. ModOrbit checks the destination, game state and OneClient ownership before and after each group. Each file has an exclusive write and a separate SHA-512 readback. If a write fails, others in the same group may finish. Review the reported files and preview again before continuing.
+
+### Local mod reuse
+
+Preview and update checks still need internet access for release metadata. ModOrbit first checks the selected instance, then looks for missing archives in other OneClient clusters, the OneClient mod package cache, standard Minecraft, Prism, Modrinth and CurseForge mod folders, and the top level of Downloads. macOS may ask for access to Downloads. You can deny it and continue.
+
+A matching filename or published size locates candidates, including renamed files when a size is available. Only the exact SHA-512 for the selected release is accepted, with the same archive and dependency checks as a download. Other instances stay untouched. Local files are staged in memory until you confirm Install. Activity lists the local reuse, session cache hits and successful downloads for this preview.
+
+## Downloads
+
+Download the [5.3 release](https://github.com/hdlolhfff/ModOrbit/releases/tag/5.3). On Apple Silicon, extract the ZIP and open the .app. On Windows x64, run the standalone EXE. Both include Java. The Mac app uses an ad-hoc signature and has no notarization. The EXE is unsigned. Compare your download with `SHA256SUMS.txt` before opening it.
 
 1. Close Minecraft. Use **Refresh** to detect OneClient and Prism instances. Use **Browse** to select a OneClient data folder, its `clusters` folder, or an individual registered cluster. You can also browse to a Prism instance or standalone Fabric game folder.
 2. Select an instance and check **Game**, **Loader**, **Build**, **Game Java** and **Mods**. For a standalone Fabric folder, enter the exact game release, Fabric Loader build and game Java version from the launcher.
@@ -15,7 +33,7 @@ Download the [5.0 release](https://github.com/hdlolhfff/ModOrbit/releases/tag/5.
 
 For supported, registered OneClient Fabric instances, **Install** applies the same saved preferences with **FPS**, **PvP**, **QoL**, combinations and **All**, even when all the mods are already installed. Check the destination in the confirmation. **A shared game folder affects every instance using it.** ModOrbit checks current settings after mod installation and backs up files before replacement. An incomplete preset does not undo installed mods.
 
-Launch Minecraft once and close it to generate options and mod configuration files. ModOrbit changes recognized, compatible entries in existing files. Missing keys, unsupported formats and protected pack settings stay untouched. For newly installed mods, repeat the preview and install after they generate their files. **Apply preset…** separately lets you review individual preferences for dedicated instances. Prism and standalone folders do not use the automatic OneClient preset.
+In a fresh dedicated OneClient folder, Install can create a versioned `options.txt` using the built-in personal preset. Shared folders require an existing options file. Existing files get compatible changes with backups. For newly installed mods, repeat the preview and install after the game generates their config files. **Apply preset…** separately lets you review individual preferences for dedicated instances. Prism and standalone folders do not use the automatic OneClient preset.
 
 Mod Loading Screen is excluded from all selections and new dependencies. If an older installation still has it, disable it in OneClient.
 
@@ -39,7 +57,7 @@ Fabric Loader 0.15 or newer lets OneClient use `clusters\<registered folder>\mod
 
 Select an initialized OneClient Fabric cluster and click **Check for updates**. ModOrbit scans its active JARs, including mods outside the catalog. It identifies releases by their exact SHA-512 hash on Modrinth and checks the game version, loader, mod ID, and dependency requirements in both directions. Newer candidates must be stable releases with a strictly higher comparable Fabric manifest version. The report shows the original filename, old and new versions, verified upstream file and any reason for skipping. [Modrinth hash lookup](https://docs.modrinth.com/api/operations/versionsfromhashes/)
 
-Use **Apply updates** after reviewing the report. Close Minecraft and OneClient first. ModOrbit rechecks the cluster, backs up the originals under `<cluster>\modorbit-backup-<id>\originals`, and replaces each approved JAR atomically under the same filename. Keeping the filename lets OneClient recognize the replacement when it resyncs. A failed batch rolls back completed replacements. The backup remains available after success or failure. [OneClient replacement handling](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/shared_dir.rs#L1373-L1440)
+**Check for updates** currently produces a report only. Use OneClient to manage existing files.
 
 - Disabled files, ambiguous or unknown releases, excluded projects, and OneClient-owned bundle or linked modpack entries stay in place. Use OneClient to update entries it manages as part of a pack or bundle. Independently identifiable mods in the same cluster can still update.
 - Existing mods must satisfy the planned dependencies. The updater does not add dependencies, select prereleases, or search every combination of candidate versions. An uninspectable active JAR blocks the update because it may conflict.
@@ -65,7 +83,7 @@ Mojang and Modrinth lookups require network access. Downloads are limited to 128
 
 ### Saved hotbars
 
-The automatic preset looks under the OneClient data directory for `modorbit-hotbars/<game>/hotbar.nbt` first, then uses `.minecraft/hotbar.nbt` if there is no version-specific file. For example, place a local 1.21.1 save in `modorbit-hotbars/1.21.1/hotbar.nbt`. Only use saves you trust. No personal NBT files are distributed.
+Personal builds include the 1.21.11 hotbar directly in the app. The build scripts include `presets/1.21.11/hotbar.nbt` when present. This file is intentionally ignored by Git. To make a matching Windows release, run the Windows workflow with the private Mac ZIP release asset ID and its SHA-256 checksum. The workflow reads only the 1.21.11 hotbar from the packaged JAR and checks that the Windows JAR contains the same bytes. Treat the personalized app and JAR as private because saved items can include text, profiles and commands. Options are built from the reviewed `PersonalPreset` values. Raw launcher files and server history are excluded. A local `modorbit-hotbars/<game>/hotbar.nbt` overrides the bundled hotbar. For releases without a bundled hotbar the app falls back to OneClient’s main `.minecraft/hotbar.nbt` if compatible.
 
 The hotbar must have the target release’s DataVersion. ModOrbit skips an unavailable or incompatible source, keeps an identical copy and backs up a different destination before replacing it. The separate **Import hotbar** action for dedicated folders keeps a different existing hotbar active and saves the candidate separately.
 
@@ -74,6 +92,6 @@ The hotbar must have the target release’s DataVersion. ModOrbit skips an unava
 Use JDK 25 on the target OS. Build outputs are platform-specific. Run these commands from the repository root.
 
 - Apple Silicon macOS — `bash build.sh package` produces `packages/ModOrbit.app`. Specify a fresh destination after `package` for a rebuild.
-- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.0.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
+- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.3.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
 
 Omit `package` for just `dist/ModOrbit.jar`. Include `--enable-native-access=ALL-UNNAMED` when running a JAR directly. The packaging commands do not run runtime or Minecraft compatibility tests.

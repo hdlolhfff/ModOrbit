@@ -23,13 +23,13 @@ class GuiTest {
                 SwingUtilities.invokeAndWait(()->busy[0]=app.busy);
             }
             SwingUtilities.invokeAndWait(()->{
-                if(app.plan==null||!app.install.isEnabled()||!app.plan.files.containsKey("AANobbMI"))
+                if(app.plan==null||!app.install.isEnabled()||!app.plan.projects().contains("AANobbMI"))
                     throw new AssertionError(app.output.getText());
-                System.out.println("GUI All / Fabric 1.20 passed, ready "+app.plan.files.size()+" skipped "+app.plan.failed.size());
+                System.out.println("GUI All / Fabric 1.20 passed, ready "+app.plan.count());
             });
             try(var paths=Files.list(root.resolve("minecraft/mods"))){if(paths.findAny().isPresent())throw new AssertionError("Preview wrote mods");}
         }finally{
-            SwingUtilities.invokeAndWait(()->{if(app!=null){app.discard();app.dispose();}});
+            SwingUtilities.invokeAndWait(()->{if(app!=null){app.verifier.close();app.dispose();}});
             try(var paths=Files.walk(root)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.delete(p);}
         }
     }
