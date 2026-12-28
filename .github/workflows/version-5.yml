@@ -1,118 +1,57 @@
-name: ModOrbit 5.5 Windows standalone
+name: Package ModOrbit 5.5 for Apple Silicon
 on:
   push:
-    branches: [main]
-    paths: ['src/**', 'inventory.json', 'assets/**', 'loader_dependencies.py', 'ANTLR-LICENSE.txt', '.github/workflows/version-5.yml', 'windows/**', 'standalone/**', 'build.cmd']
-  workflow_dispatch:
-    inputs:
-      mac_asset:
-        description: Private Mac release ZIP asset ID
-        type: string
-        required: true
-      mac_sha256:
-        description: Expected SHA-256 of the Mac release ZIP
-        type: string
-        required: true
+    branches: [build/macos-5.5]
 permissions:
   contents: read
 jobs:
-  draft:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # GitHub requires write access for unpublished assets. Never check out or run project code here.
-    permissions:
-      contents: write
-    steps:
-      - name: Verify draft release ZIP
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MAC_ASSET: ${{ inputs.mac_asset }}
-          MAC_SHA256: ${{ inputs.mac_sha256 }}
-        shell: python
-        run: |
-          import hashlib, os, pathlib, re, subprocess
-          asset = os.environ["MAC_ASSET"]
-          if not re.fullmatch("[0-9]+", asset):
-              raise ValueError("Expected a release asset ID")
-          url = f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases/assets/{asset}'
-          data = subprocess.check_output(["gh", "api", "-H", "Accept: application/octet-stream", url])
-          if hashlib.sha256(data).hexdigest() != os.environ["MAC_SHA256"]:
-              raise ValueError("Mac ZIP checksum mismatch")
-          pathlib.Path("mac.zip").write_bytes(data)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: verified-mac-zip
-          path: mac.zip
-          retention-days: 1
-          if-no-files-found: error
-  windows:
-    needs: draft
-    if: "!cancelled() && (github.event_name == 'push' || needs.draft.result == 'success')"
-    runs-on: windows-2025
-    timeout-minutes: 20
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 594a931be977c5805f3849796c6b01750ce2c012
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
-      - uses: actions/download-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: verified-mac-zip
-          path: work
-      - name: Load matching personal preset for release builds
-        if: github.event_name == 'workflow_dispatch'
-        shell: python
+          architecture: aarch64
+      - name: Verify the previously published preset
         run: |
-          import io, pathlib, re, zipfile
-          data = pathlib.Path("work/mac.zip").read_bytes()
-          path = pathlib.Path("presets/1.21.11/hotbar.nbt")
-          with zipfile.ZipFile(io.BytesIO(data)) as archive:
-              # A Windows-only fix can reuse the preset from a verified earlier Mac build.
-              jars = [n for n in archive.namelist() if re.fullmatch(
-                  r"Mod-Orbit-Version-[0-9]+(?:\.[0-9]+)+\.app/Contents/app/ModOrbit\.jar", n)]
-              if len(jars) != 1:
-                  raise ValueError("Expected one ModOrbit app in the verified ZIP")
-              jar = archive.read(jars[0])
-          with zipfile.ZipFile(io.BytesIO(jar)) as app:
-              hotbar = app.read(path.as_posix())
-          path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_bytes(hotbar)
-      - name: Build standalone Windows x64 executable
-        shell: pwsh
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          mkdir -p work presets/1.21.11
+          curl -fsSL --retry 3 'https://github.com/hdlolhfff/ModOrbit/releases/download/5.4/Mod-Orbit-Version-5.4-macOS-arm64.zip' -o work/previous.zip
+          echo 'edbdf8e37e2264673d843b9e97396af71f00c5dc17224ecd4af5ebabf6bc3879  work/previous.zip' | shasum -a 256 -c -
+          unzip -p work/previous.zip Mod-Orbit-Version-5.4.app/Contents/app/ModOrbit.jar > work/previous.jar
+          unzip -p work/previous.jar presets/1.21.11/hotbar.nbt > presets/1.21.11/hotbar.nbt
+          echo '2bee71a0a2727b35c429a8ef51605568ef89544b3ee620697f0db42a2c8b1c29  presets/1.21.11/hotbar.nbt' | shasum -a 256 -c -
+      - name: Build from the merged release commit
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (!$vs) { throw "Missing Visual Studio C++ tools" }
-          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          & .\build.cmd package
-          exit $LASTEXITCODE
-      - name: Check packaged preset, concurrent writes and EXE startup
-        shell: pwsh
+          set -euo pipefail
+          bash build.sh package
+          mv packages/ModOrbit.app packages/Mod-Orbit-Version-5.5.app
+          app=packages/Mod-Orbit-Version-5.5.app
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 5.5
+          unzip -p "$app/Contents/app/ModOrbit.jar" presets/1.21.11/hotbar.nbt | cmp - presets/1.21.11/hotbar.nbt
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist/Mod-Orbit-Version-5.5-macOS-arm64.zip
+          shasum -a 256 dist/*.zip
+      - name: Launch and verify the zipped app
         run: |
-          if (Test-Path presets/1.21.11/hotbar.nbt) {
-            python -c "import pathlib,zipfile; p=pathlib.Path('presets/1.21.11/hotbar.nbt'); assert zipfile.ZipFile('dist/ModOrbit.jar').read(p.as_posix())==p.read_bytes()"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          $files = Get-ChildItem src\*.java | Where-Object Name -ne 'PinnedDirectory.java'
-          javac -cp "dist\ModOrbit.jar" -proc:none --release 25 -encoding UTF-8 -d work\checks $files.FullName windows\PinnedDirectory.java windows\WindowsExchangeChecks.java
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $tests = @('WindowsExchangeChecks','ParallelInstallChecks','PortableChecks','ReleaseChecks')
-          if (Test-Path presets/1.21.11/hotbar.nbt) { $tests += 'PackChecks' }
-          foreach ($test in $tests) {
-            java --enable-native-access=ALL-UNNAMED -Xmx3g -cp "dist\ModOrbit.jar;work\checks" $test
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          $png = Join-Path $env:RUNNER_TEMP "modorbit-smoke.png"
-          $p = Start-Process -FilePath .\dist\Mod-Orbit-Version-5.5.exe -ArgumentList '--smoke', ('"' + $png + '"') -PassThru
-          if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0 -or !(Test-Path $png)) { throw "EXE startup check failed" }
-          Get-FileHash dist\Mod-Orbit-Version-5.5.exe
+          set -euo pipefail
+          ditto -x -k dist/Mod-Orbit-Version-5.5-macOS-arm64.zip work/check
+          app=work/check/Mod-Orbit-Version-5.5.app
+          codesign --verify --deep --strict "$app"
+          lipo -verify_arch arm64 "$app/Contents/MacOS/ModOrbit"
+          "$app/Contents/MacOS/ModOrbit" --smoke "$PWD/work/smoke.png"
+          test -s work/smoke.png
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
         with:
-          name: windows-x64
-          path: dist/Mod-Orbit-Version-5.5.exe
+          name: macos-arm64
+          path: dist/Mod-Orbit-Version-5.5-macOS-arm64.zip
           if-no-files-found: error
+          retention-days: 1
