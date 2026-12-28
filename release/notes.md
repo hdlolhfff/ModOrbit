@@ -1,7 +1,7 @@
 ## ModOrbit 5.5
 
 - Windows now asks for administrator access when you open the standalone EXE. Approve the prompt to run mod checks, installs and imports. Check the selected instance if you enter credentials for a different Windows account.
-- Fixed a Windows issue that could leave an existing settings or hotbar file unreadable after replacement. ModOrbit now stages the replacement beside the live file so Windows applies the correct folder permissions. Backups remain private.
+- Fixed a Windows issue that could leave an existing settings or hotbar file unreadable after replacement. ModOrbit now preserves the original Windows access rules for the file. Backups remain private.
 - If a previous import stopped with a permissions error, preserve its backup folder and review the original and live files before retrying. This update prevents new failures and leaves earlier backups intact.
 
 ### Downloads

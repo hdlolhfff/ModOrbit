@@ -51,8 +51,11 @@ final class PinnedDirectory implements AutoCloseable {
             throw new IOException("Windows x64 required");
     }
     private static MemorySegment open(Path p,boolean pin)throws IOException{
+        return open(p,pin,0x80);
+    }
+    private static MemorySegment open(Path p,boolean pin,int access)throws IOException{
         try(var a=Arena.ofConfined()){
-            var handle=(MemorySegment)call(OPEN,a.allocateFrom(p.toString(),UTF_16LE),0x80,pin?3:7,NULL,3,0x02200000,NULL);
+            var handle=(MemorySegment)call(OPEN,a.allocateFrom(p.toString(),UTF_16LE),access,pin?3:7,NULL,3,0x02200000,NULL);
             if(handle.address()==-1L)throw new IOException("Cannot open "+p);
             return handle;
         }
@@ -244,37 +247,50 @@ final class PinnedDirectory implements AutoCloseable {
         try(var channel=FileChannel.open(path.resolve(name),WRITE,NOFOLLOW_LINKS)){channel.force(true);}
         require(name,expected);
     }
+    // ReplaceFileW may recompute inherited grants using the private staging
+    // folder, leaving the live file inaccessible. Preserve the original DACL
+    // (including explicit denies) without changing the archive or its parents.
+    private static final int DACL_SECURITY_INFORMATION=4,READ_CONTROL=0x20000,WRITE_DAC=0x40000;
+    private static final int SE_DACL_AUTO_INHERITED=0x400,SE_DACL_AUTO_INHERIT_REQ=0x100;
+    private static final MethodHandle GET_DACL=security("GetKernelObjectSecurity",ADDRESS,JAVA_INT,ADDRESS,JAVA_INT,ADDRESS),
+        SET_DACL=security("SetKernelObjectSecurity",ADDRESS,JAVA_INT,ADDRESS);
+    private static MemorySegment dacl(Path file,Stamp expected,Arena a)throws IOException{
+        var h=open(file,false,READ_CONTROL|0x80);
+        try{
+            if(!stat(h).equals(expected))throw new IOException("File changed before reading permissions");
+            var size=a.allocate(JAVA_INT);
+            call(GET_DACL,h,DACL_SECURITY_INFORMATION,NULL,0,size);
+            int length=size.get(JAVA_INT,0);
+            if(length<20||length>131072)throw new IOException("Cannot read permissions");
+            var sd=a.allocate(length,4);
+            checked(GET_DACL,h,DACL_SECURITY_INFORMATION,sd,length,size);
+            // SECURITY_DESCRIPTOR_RELATIVE.Control is a WORD at offset 2.
+            // Request inheritance processing only if it was already enabled.
+            short control=sd.get(JAVA_SHORT,2);
+            if((control&SE_DACL_AUTO_INHERITED)!=0)
+                sd.set(JAVA_SHORT,2,(short)(control|SE_DACL_AUTO_INHERIT_REQ));
+            return sd;
+        }finally{checked(CLOSE,h);}
+    }
     void exchange(String live,Stamp before,PinnedDirectory archive,String slot,Stamp candidate,Check lastGap)throws IOException{
         archive.privateArchive();
         require(live,before);archive.require(slot,candidate);
         if(id.device()!=archive.id.device())throw new IOException("Cross-volume replacement refused");
         var backup=archive.path.resolve("displaced-"+UUID.randomUUID());
         var next=archive.path.resolve(slot);
-        // ReplaceFileW merges inherited permissions in the replacement's CURRENT
-        // directory. Our private archive has no inheritable grants, so swapping
-        // directly from there can leave an inherited-only live file with an empty ACL.
-        // A same-volume rename keeps the candidate private until replacement.
-        String stage=".modorbit-"+UUID.randomUUID()+".tmp";
-        Path sibling=path.resolve(stage);
         try(var a=Arena.ofConfined()){
-            lastGap.run();
-            require(live,before);archive.require(slot,candidate);
-            Files.move(next,sibling);
+            // Keep WRITE_DAC on the verified candidate across the rename.
+            // Reopening by name could fail or target a different file.
+            var h=open(next,false,WRITE_DAC|0x80);
             try{
-                require(stage,candidate);require(live,before);
-                checked(REPLACE,a.allocateFrom(path.resolve(live).toString(),UTF_16LE),a.allocateFrom(sibling.toString(),UTF_16LE),
+                lastGap.run();
+                require(live,before);archive.require(slot,candidate);
+                if(!stat(h).equals(candidate))throw new IOException("Replacement changed");
+                var descriptor=dacl(path.resolve(live),before,a);
+                checked(REPLACE,a.allocateFrom(path.resolve(live).toString(),UTF_16LE),a.allocateFrom(next.toString(),UTF_16LE),
                     a.allocateFrom(backup.toString(),UTF_16LE),0,NULL,NULL);
-            }catch(IOException failure){
-                // Never overwrite an occupied slot or move an unrecognised file.
-                try{
-                    require(stage,candidate);
-                    Files.move(sibling,next);
-                }catch(IOException recovery){
-                    failure.addSuppressed(recovery);
-                    throw new IOException("Replacement interrupted. Inspect "+sibling+" and "+archive.path,failure);
-                }
-                throw failure;
-            }
+                checked(SET_DACL,h,DACL_SECURITY_INFORMATION,descriptor);
+            }finally{checked(CLOSE,h);}
             Files.move(backup,next);
             restrict(next);
         }
