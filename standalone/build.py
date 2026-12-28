@@ -1,4 +1,4 @@
-"""Build the native x64 standalone launcher from the current ModOrbit 5.4 app image."""
+"""Build the native x64 standalone launcher from the current ModOrbit 5.5 app image."""
 
 import argparse
 import ctypes
@@ -18,13 +18,37 @@ ERROR_INSUFFICIENT_BUFFER = 122
 
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="5.4.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
+  <assemblyIdentity version="5.5.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
-      <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
     </requestedPrivileges></security>
   </trustInfo>
 </assembly>
+"""
+
+VERSION_INFO = r"""
+1 VERSIONINFO
+FILEVERSION 5,5,0,0
+PRODUCTVERSION 5,5,0,0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "ModOrbit 5.5"
+            VALUE "FileVersion", "5.5.0.0"
+            VALUE "ProductName", "ModOrbit"
+            VALUE "ProductVersion", "5.5"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
 """
 
 
@@ -113,7 +137,8 @@ def main():
         (work / "launcher.manifest").write_text(MANIFEST, encoding="utf-8")
         shutil.copyfile(here.parent / "assets" / "ModOrbit.ico", work / "ModOrbit.ico")
         (work / "launcher.rc").write_text(
-            '1 ICON "ModOrbit.ico"\n1 24 "launcher.manifest"\n101 RCDATA "payload.bin"\n102 RCDATA "payload.sha256"\n', encoding="ascii"
+            '1 ICON "ModOrbit.ico"\n1 24 "launcher.manifest"\n101 RCDATA "payload.bin"\n102 RCDATA "payload.sha256"\n'
+            + VERSION_INFO, encoding="ascii"
         )
         subprocess.run(["rc.exe","/nologo","launcher.rc"],cwd=work,check=True)
         subprocess.run(["cl.exe","/nologo","/std:c++20","/EHsc","/O2","/MT","/D_WIN32_WINNT=0x0A00",

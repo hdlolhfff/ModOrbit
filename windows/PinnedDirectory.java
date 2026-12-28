@@ -250,10 +250,31 @@ final class PinnedDirectory implements AutoCloseable {
         if(id.device()!=archive.id.device())throw new IOException("Cross-volume replacement refused");
         var backup=archive.path.resolve("displaced-"+UUID.randomUUID());
         var next=archive.path.resolve(slot);
+        // ReplaceFileW merges inherited permissions in the replacement's CURRENT
+        // directory. Our private archive has no inheritable grants, so swapping
+        // directly from there can leave an inherited-only live file with an empty ACL.
+        // A same-volume rename keeps the candidate private until replacement.
+        String stage=".modorbit-"+UUID.randomUUID()+".tmp";
+        Path sibling=path.resolve(stage);
         try(var a=Arena.ofConfined()){
             lastGap.run();
-            checked(REPLACE,a.allocateFrom(path.resolve(live).toString(),UTF_16LE),a.allocateFrom(next.toString(),UTF_16LE),
-                a.allocateFrom(backup.toString(),UTF_16LE),0,NULL,NULL);
+            require(live,before);archive.require(slot,candidate);
+            Files.move(next,sibling);
+            try{
+                require(stage,candidate);require(live,before);
+                checked(REPLACE,a.allocateFrom(path.resolve(live).toString(),UTF_16LE),a.allocateFrom(sibling.toString(),UTF_16LE),
+                    a.allocateFrom(backup.toString(),UTF_16LE),0,NULL,NULL);
+            }catch(IOException failure){
+                // Never overwrite an occupied slot or move an unrecognised file.
+                try{
+                    require(stage,candidate);
+                    Files.move(sibling,next);
+                }catch(IOException recovery){
+                    failure.addSuppressed(recovery);
+                    throw new IOException("Replacement interrupted. Inspect "+sibling+" and "+archive.path,failure);
+                }
+                throw failure;
+            }
             Files.move(backup,next);
             restrict(next);
         }

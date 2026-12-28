@@ -77,3 +77,4 @@ standalone/build.py
 standalone/launcher.cpp
 standalone/tests.cpp
 windows/PinnedDirectory.java
+windows/WindowsExchangeChecks.java
