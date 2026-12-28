@@ -22,7 +22,7 @@ final class WindowsExchangeChecks {
                 var change=editor.merge("version:4671\nguiScale:"+scale+"\n",false);
                 Path saved=editor.save(change,()->{});
                 check(GameOptions.open(file).original().equals(change.contents()),"Cannot reopen imported settings");
-                check(acl(file).equals(originalAcl),"Live permissions changed");
+                check(acl(file).equals(originalAcl),"Live permissions changed from "+originalAcl+" to "+acl(file));
                 check(Files.readString(saved).equals(editor.original()),"Backup changed");
                 try(var archive=new PinnedDirectory(saved.getParent())){
                     archive.privateArchive();
@@ -37,7 +37,7 @@ final class WindowsExchangeChecks {
                 Path bar=Files.move(archive.path.resolve("hotbar.nbt"),base.resolve("hotbar.nbt"));
                 var next=archive.createProtected("exchange.nbt",new byte[]{2});
                 root.exchange("hotbar.nbt",before,archive,"exchange.nbt",next,()->{});
-                check(acl(bar).equals(acl(archive.path)),"Hotbar permissions changed");
+                check(acl(bar).equals(acl(archive.path)),"Hotbar permissions changed from "+acl(archive.path)+" to "+acl(bar));
                 check(Arrays.equals(Files.readAllBytes(bar),new byte[]{2}),"Wrong hotbar");
                 // Simulate another program holding the destination open without delete sharing.
                 try(var lock=Files.newInputStream(bar,com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE)){
