@@ -766,8 +766,9 @@ class Tests extends Installer{
             range(">=1.20","1.20+build","1.20-rc.1");
             check(accepts(Json.parse("[\"1.19\",\"1.20\"]"),"1.20"),"OR");
             check(!accepts(new Json("???"),"1.20"),"unknown range");
-            for(String loader:List.of("forge","neoforge","quilt"))
-                blocked(()->new Installer(base,"1.20",loader,s->{}),"unsupported "+loader);
+            Files.createDirectories(base.resolve("unsupported/mods"));
+            for(String loader:List.of("vanilla","other","unknown"))
+                blocked(()->new Installer(base.resolve("unsupported"),"1.20",loader,s->{}),"unsupported "+loader);
             var old=jar("lib","");
             var bad=jar("app",",\"depends\":{\"lib\":\">=2\"}");
             var ok=jar("app",",\"depends\":{\"lib\":\">=1\"}");

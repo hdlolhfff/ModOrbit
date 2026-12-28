@@ -7,16 +7,31 @@ import java.util.*;
 final class PortablePreset {
     private static final String BAR="/presets/1.21.11/hotbar.nbt";
     static boolean hasBar(String game){
-        return "1.21.11".equals(game)&&PortablePreset.class.getResource(BAR)!=null;
+        return PresetVersions.id(game)>0&&PortablePreset.class.getResource(BAR)!=null;
     }
-    static byte[] bar(String game)throws IOException{
+    static String note(String game){
+        return PresetVersions.id(game)<4671?
+            "Converted hotbar. Newer items and effects may be missing or simplified.\n":"";
+    }
+    // Keep one immutable conversion in memory across review, validation and publication.
+    private static String lastGame;
+    private static byte[] cached;
+    static synchronized byte[] bar(String game)throws IOException{
+        if(game.equals(lastGame))return cached.clone();
         if(!hasBar(game))throw new IOException("No bundled hotbar for "+game);
         try(var in=PortablePreset.class.getResourceAsStream(BAR)){
             if(in==null)throw new IOException("Missing bundled hotbar");
             byte[] data=in.readNBytes(64000001);
             if(data.length>64000000)throw new IOException("Oversized bundled hotbar");
-            Hotbar.verify(data,game);
-            return data;
+            Hotbar.verify(data,"1.21.11");
+            if(PresetVersions.id(game)<4671){
+                data=BundledHotbar.convert(data,PresetVersions.id(game));
+                Hotbar.verify(data,game);
+            }
+            // A newer game should migrate the original using its own data fixer.
+            cached=data;
+            lastGame=game;
+            return data.clone();
         }
     }
     // Seed only a new dedicated game folder. Existing files go through

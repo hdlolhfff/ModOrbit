@@ -17,36 +17,31 @@ record InstallPreset(Path game, PinnedDirectory.Id folder, boolean seed, Path so
             String settings=seed?"Create options.txt from built-in settings.":"Apply compatible built-in settings with backups.";
             if(t.oneClientData()==null||PresetVersions.id(t.game())<0)
                 return new InstallPreset(game,dir.id,seed,null,null,null,scope+"\nNo supported OneClient preset.");
-            Path custom=t.oneClientData().resolve("modorbit-hotbars").resolve(t.game()).resolve(BAR);
-            Path src=custom;
-            if(Files.notExists(custom,NOFOLLOW_LINKS))
-                src=PortablePreset.hasBar(t.game())?null:t.oneClientData().resolve(".minecraft").resolve(BAR);
-            String text=scope+"\n"+settings+"\n";
+            String text=scope+"\n"+settings+"\n"+PortablePreset.note(t.game());
             try{
-                if(game.resolve(BAR).equals(src)){
-                    readBar(src,t.game());
-                    return new InstallPreset(game,dir.id,seed,null,null,null,text+"The main hotbar already applies here.");
-                }
-                byte[] data=readBar(src,t.game());
+                byte[] data=readBar(null,t.game());
                 var before=dir.find(BAR);
                 SettingsInventory.regular(BAR,before);
                 if(before!=null&&Arrays.equals(data,dir.read(BAR,before,64000000)))
                     return new InstallPreset(game,dir.id,seed,null,null,null,text+"Hotbar already matches.");
-                return new InstallPreset(game,dir.id,seed,src,ManagedJars.hash(data,"SHA-512"),before,
-                    text+(before==null?"Add":"Back up and replace")+" hotbar.nbt from "+(src==null?"the built-in "+t.game()+" preset":src));
+                return new InstallPreset(game,dir.id,seed,null,ManagedJars.hash(data,"SHA-512"),before,
+                    text+(before==null?"Add":"Back up and replace")+" hotbar.nbt from the built-in "+t.game()+" preset");
             }catch(IOException e){
-                log.accept("HOTBAR  "+e.getMessage()+". For this release use "+custom);
+                log.accept("HOTBAR  "+e.getMessage());
                 return new InstallPreset(game,dir.id,seed,null,null,null,text+"No compatible hotbar. Existing hotbar stays unchanged.");
             }
         }
     }
-    private static byte[] readBar(Path src,String version)throws IOException{
+    static byte[] readBar(Path src,String version)throws IOException{
         if(src==null)return PortablePreset.bar(version);
+        if(!src.isAbsolute()||src.getFileName()==null||!src.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".nbt"))
+            throw new IOException("Choose a hotbar .nbt file.");
         try(var dir=new PinnedDirectory(src.getParent())){
-            var entry=dir.find(BAR);
-            SettingsInventory.regular(BAR,entry);
+            String name=src.getFileName().toString();
+            var entry=dir.find(name);
+            SettingsInventory.regular(name,entry);
             if(entry==null)throw new IOException("No source hotbar");
-            byte[] data=dir.read(BAR,entry,64000000);
+            byte[] data=dir.read(name,entry,64000000);
             Hotbar.verify(data,version);
             return data;
         }
@@ -100,15 +95,20 @@ record InstallPreset(Path game, PinnedDirectory.Id folder, boolean seed, Path so
         if(!ownership.linkedPackHash().isBlank()||!ownership.packWants().isEmpty()||
             ownership.overrideOwners().keySet().stream().anyMatch(k->k.equalsIgnoreCase(BAR)))
             throw new IOException("Hotbar protected by launcher ownership.");
-        byte[] data=readBar(source,t.game());
+        writeBar(t.game(),log,()->{
+            guard(t);
+            SettingsInventory.checkHotbar(t,game);
+            if(!ownership.equals(UpdateOwnership.preview(t)))throw SettingsInventory.drift();
+        });
+    }
+    void writeBar(String version,Consumer<String> log,PinnedDirectory.Check validate)throws IOException{
+        byte[] data=readBar(source,version);
         if(!digest.equals(ManagedJars.hash(data,"SHA-512")))throw SettingsInventory.drift();
         try(var dir=new PinnedDirectory(game)){
             dir.lockSettings();
             PinnedDirectory.Check check=()->{
-                guard(t);
-                SettingsInventory.checkHotbar(t,game);
-                if(!dir.id.equals(folder)||!Objects.equals(dir.find(BAR),previous)||
-                    !ownership.equals(UpdateOwnership.preview(t)))throw SettingsInventory.drift();
+                validate.run();
+                if(!dir.id.equals(folder)||!Objects.equals(dir.find(BAR),previous))throw SettingsInventory.drift();
             };
             check.run();
             if(previous==null){

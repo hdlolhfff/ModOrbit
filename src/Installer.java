@@ -82,7 +82,8 @@ class Installer extends Resolver implements AutoCloseable {
     private Installer(Path root,String game,String loader,Consumer<String> log,Target target)throws IOException{
         super(game,loader);
         this.target=target;
-        if(!loader.equals("fabric"))throw skip("Only Fabric targets are supported");
+        if(!Target.supportedLoader(loader)||target!=null&&!target.loader().isEmpty()&&!loader.equals(target.loader()))
+            throw skip("Unsupported or mismatched loader");
         this.root=root.toAbsolutePath();
         mods=this.root.resolve("mods");
         if(target!=null&&!mods.equals(target.mods()))throw skip("Target path changed");
@@ -95,7 +96,9 @@ class Installer extends Resolver implements AutoCloseable {
     private Map<String,Observed> scan(boolean inspect)throws IOException{
         var before=directory.current();
         Map<String,Observed> state=new TreeMap<>();
-        ManagedJars managed=target!=null&&target.oneClientData()!=null?ManagedJars.open(target,mods):null;
+        ManagedJars managed=target!=null&&target.oneClientData()!=null&&
+            (!target.nonFabric()||!Files.notExists(target.root().resolve(".oneclient-mods.json"),NOFOLLOW_LINKS))?
+            ManagedJars.open(target,mods):null;
         var observed=new HashSet<String>();
         Map<Path,PinnedDirectory.Stamp> destinations=new HashMap<>();
         for(String n:directory.names()){
@@ -127,7 +130,7 @@ class Installer extends Resolver implements AutoCloseable {
                     verifiedHashes.put(n,sha);
                     sha1.put(n,manifestHash!=null?manifestHash:ManagedJars.hash(bytes,"SHA-1"));
                     try{
-                        Mod installed=inspect(bytes);
+                        Mod installed=inspectForLoader(bytes);
                         existing.put(n,installed);
                         var projects=new HashSet<>(installed.contentProjects());
                         if(destination!=null&&destination.startsWith(target.oneClientData().resolve("metadata/packages/mods/modrinth")))
@@ -177,6 +180,23 @@ class Installer extends Resolver implements AutoCloseable {
         try(var in=zip.getInputStream(e)){
             return readLimited(in,max,e.getSize());
         }
+    }
+    private Mod inspectForLoader(byte[] data)throws IOException{
+        return loader.equals("fabric")?inspect(data):LoaderManifest.inspect(data,loader);
+    }
+    private String loaderKey(){
+        return switch(loader){case "fabric"->"fabricloader";case "quilt"->"quilt_loader";default->loader;};
+    }
+    private String fml;
+    private Map<String,String> runtime(){
+        var versions=new HashMap<>(Map.of("minecraft",game,"java",javaVersion,loaderKey(),loaderVersion));
+        if(fml!=null)versions.put("modorbit:fml",fml);
+        return versions;
+    }
+    private Map<String,Set<String>> runtimeOffers(){
+        var offers=new HashMap<String,Set<String>>();
+        runtime().forEach((key,value)->offers.put(key,Set.of(value)));
+        return offers;
     }
     static Mod inspect(Path path)throws IOException{
         try(var dir=new PinnedDirectory(path.getParent())){
@@ -432,6 +452,12 @@ class Installer extends Resolver implements AutoCloseable {
             return meta;
         }
     }
+    // A JarJar library can also be a standalone mod. Do not stage a second
+    // provider unless the loader's bundled-module resolver can prove equivalence.
+    private boolean collides(Mod a,Mod b){
+        return overlap(a,b)||!loader.equals("fabric")&&
+            (!Collections.disjoint(a.ids,b.offers.keySet())||!Collections.disjoint(b.ids,a.offers.keySet()));
+    }
     static boolean overlap(Mod a,Mod b){return !Collections.disjoint(a.ids,b.ids);}
     String loaderVersion="",javaVersion="";
     static boolean accepts(Json rule,String version){
@@ -617,7 +643,7 @@ class Installer extends Resolver implements AutoCloseable {
     }
     private CheckedJar checkJar(FileSpec f)throws Exception{
         byte[] bytes=downloads.archive(f.url(),f.hash(),f.name(),f.size(),()->download(f));
-        return new CheckedJar(bytes,inspect(bytes));
+        return new CheckedJar(bytes,inspectForLoader(bytes));
     }
     // Do not look ahead past a reservation, policy decision or graph change.
     // Recheck each result in selection order before using it in the plan.
@@ -681,16 +707,16 @@ class Installer extends Resolver implements AutoCloseable {
                     for(Json previous:old.getValue().mod.closure)for(String field:List.of("depends","breaks","conflicts"))
                         if(!Collections.disjoint(previous.get(field).keys(),mod.offers.keySet()))
                             throw new UnverifiedConstraint(old.getKey());
-                if(breaks(mod,mod)||incompatible(mod,Map.of("minecraft",Set.of(game),"java",Set.of(javaVersion),"fabricloader",Set.of(loaderVersion))))
+                if(breaks(mod,mod)||incompatible(mod,runtimeOffers()))
                     throw skip("Conflict with game or runtime");
                 if(!accepts(mod.meta.get("depends").get("minecraft"),game))throw skip("JAR rejects game "+game);
                 for(var old:existing.entrySet()){
                     Mod b=old.getValue();
-                    if(overlap(mod,b)||breaks(b,mod)||breaks(mod,b))throw skip("Preserving existing "+old.getKey());
+                    if(collides(mod,b)||breaks(b,mod)||breaks(mod,b))throw skip("Preserving existing "+old.getKey());
                 }
                 for(var item:inspected.entrySet()){
                     Mod b=item.getValue();
-                    if(overlap(mod,b)||breaks(b,mod)||breaks(mod,b))throw skip("Conflict with "+item.getKey());
+                    if(collides(mod,b)||breaks(b,mod)||breaks(mod,b))throw skip("Conflict with "+item.getKey());
                 }
                 staged.put(n,bytes);
                 inspectedRelease.put(f.id(),f);
@@ -766,6 +792,8 @@ class Installer extends Resolver implements AutoCloseable {
         }catch(IOException e){return false;}
     }
     void prepare()throws Exception{
+        if(loader.equals("forge"))fml=loaderVersion.split("[.]")[0];
+        if(loader.equals("neoforge"))fml=LoaderManifest.neoFml(loaderVersion);
         if(attempted||identifiedAt>=0)throw skip("Create a new preview");
         try{
             long start=System.nanoTime();
@@ -872,9 +900,7 @@ class Installer extends Resolver implements AutoCloseable {
             if(identifiedAt!=evidenceGeneration()||!inspected.keySet().containsAll(files.keySet())){retry=true;continue;}
             for(String id:files.keySet())provide(providers,inspected.get(id));
             existing.forEach((n,m)->{if(client(m.meta)&&!excluded.contains(n))provide(providers,m);});
-            providers.put("java",Set.of(javaVersion));
-            providers.put("minecraft",Set.of(game));
-            providers.put("fabricloader",Set.of(loaderVersion));
+            providers.putAll(runtimeOffers());
             checking: for(var f:List.copyOf(files.values()))for(Json meta:inspected.get(f.id()).closure){
                 Json needed=meta.get("depends");
                 for(String id:needed.keys()){
@@ -945,14 +971,15 @@ class Installer extends Resolver implements AutoCloseable {
     }
     private void recheck()throws IOException{
         checkLauncher();
-        if(ownership!=null)target.revalidate();
+        if(target!=null&&target.nonFabric()){SettingsInventory.requireGameClosed();target.validateInstall();}
+        else if(ownership!=null)target.revalidate();
         var expected=new TreeMap<>(snapshot);
         expected.putAll(installed);
         if(!expected.equals(scan(false)))throw skip("Target changed. Preview again");
         // A large mod scan may outlast a launcher edit. Check the registration and
         // ownership again before the exclusive clone, and after publication.
         if(ownership!=null){
-            target.revalidate();
+            target.validateInstall();
             if(!ownership.equals(UpdateOwnership.preview(target)))throw skip("OneClient ownership changed. Preview again.");
         }
         checkLauncher();
@@ -1015,11 +1042,10 @@ class Installer extends Resolver implements AutoCloseable {
         if(node.selected==null||reused.contains(node.project)){
             // Revalidate preserved providers reached indirectly, including their
             // conflicts with other preserved files and the chosen runtime.
-            if(incompatible(node.mod,Map.of("java",Set.of(javaVersion),"minecraft",Set.of(game),
-                "fabricloader",Set.of(loaderVersion))))throw skip("Incompatible preserved runtime "+name);
+            if(incompatible(node.mod,runtimeOffers()))throw skip("Incompatible preserved runtime "+name);
             for(var other:nodes.entrySet())if(!other.getKey().equals(name)&&
                 (breaks(node.mod,other.getValue().mod)||breaks(other.getValue().mod,node.mod)))
-                throw skip("Preserved Fabric conflict involving "+name);
+                throw skip("Preserved "+Target.loaderLabel(loader)+" conflict involving "+name);
             for(Need conflict:dependencies(upstream.get(name)).incompatible())
                 for(var other:existingProjects.entrySet())if(!name.equals(other.getKey())&&other.getValue().contains(conflict.id())){
                     Json origin=upstream.get(other.getKey());
@@ -1034,7 +1060,7 @@ class Installer extends Resolver implements AutoCloseable {
                 throw skip("Missing or ambiguous upstream provider "+need.id()+" for "+name);
             edges.add(matches.getFirst().getKey());
         }
-        Map<String,String> runtime=Map.of("java",javaVersion,"minecraft",game,"fabricloader",loaderVersion);
+        Map<String,String> runtime=runtime();
         for(Json meta:node.mod.closure)for(String id:meta.get("depends").keys()){
             Json rule=meta.get("depends").get(id);
             if(runtime.containsKey(id)){
@@ -1051,7 +1077,7 @@ class Installer extends Resolver implements AutoCloseable {
                 if(!accepts(rule,offered))throw skip("Incompatible provider "+id+" for "+name);
                 matches.add(other.getKey());
             }
-            if(matches.size()!=1)throw skip("Missing or ambiguous Fabric provider "+id+" for "+name+" (providers "+matches+")");
+            if(matches.size()!=1)throw skip("Missing or ambiguous "+Target.loaderLabel(loader)+" provider "+id+" for "+name+" (providers "+matches+")");
             if(!matches.contains(name))edges.addAll(matches);
         }
         int level=0;

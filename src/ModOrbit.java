@@ -36,9 +36,11 @@ public class ModOrbit extends JFrame {
         String previewIssue(){
             if(target==null)return SELECT_INSTANCE;
             if(!target.issue().isBlank())return target.issue();
+            if(!Target.supportedLoader(loader))return "Use Imports for this loader.";
+            if(target.nonFabric()&&!target.installIssue().isBlank())return target.installIssue();
             if(categories.isEmpty())return "Select FPS, PvP, QoL or All to preview mods.";
             if(!Target.isSupportedGame(game))return "Choose a supported Minecraft release.";
-            if(!Target.validBuild(build))return "Check the Fabric build in OneClient, then refresh.";
+            if(!Target.buildMatches(loader,build))return "Check the "+target.loaderLabel()+" build, then refresh.";
             if(!runtime.matches("[0-9]+([.][0-9]+)*([+-].*)?"))
                 return target.javaVersion().isBlank()?"Enter the version in Game Java.":"Check Game Java in OneClient, then refresh.";
             return "";
@@ -70,7 +72,7 @@ public class ModOrbit extends JFrame {
         refresh.addActionListener(e->refreshTargets());
         browse.addActionListener(e->{
             JFileChooser fc=new JFileChooser();
-            fc.setDialogTitle("Choose OneClient data, clusters, or a registered instance");
+            fc.setDialogTitle("Choose OneClient, a modpack, or its Minecraft game folder");
             fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
             try{
                 Path data=browsedData!=null?browsedData:OneClient.defaultData();
@@ -79,23 +81,21 @@ public class ModOrbit extends JFrame {
             }catch(IOException ignored){}
             if(fc.showOpenDialog(this)==JFileChooser.APPROVE_OPTION)try{
                 Path chosen=fc.getSelectedFile().toPath().toAbsolutePath().normalize();
-                if(!chosen.equals(chosen.toRealPath()))throw new IOException("Choose the original OneClient folder.");
-                Path data=chosen;
-                boolean single=false;
-                if(!OneClient.isData(data)){
-                    if(chosen.endsWith(OneClient.CLUSTERS))data=chosen.getParent();
-                    else if(chosen.getParent()!=null&&chosen.getParent().endsWith(OneClient.CLUSTERS)){
-                        data=chosen.getParent().getParent();
-                        single=true;
-                    }else throw new IOException("Choose a OneClient data folder, clusters folder or registered instance.");
+                var found=Target.browse(chosen);
+                if(found.isEmpty())throw new IOException("No registered instances in this folder.");
+                var first=found.getFirst();
+                if(first.oneClientData()==null){
+                    if(first.game().isBlank()||first.loader().isBlank())
+                        throw new IOException("Choose a pack root or its game folder containing options.txt.");
+                    if(!first.issue().isBlank())throw new IOException(first.issue());
+                    for(int i=targets.getItemCount()-1;i>=0;i--)
+                        if(targets.getItemAt(i).root().equals(first.root()))targets.removeItemAt(i);
+                    targets.addItem(first);targets.setSelectedItem(first);
+                }else{
+                    browsedData=first.oneClientData();
+                    var all=chosen.equals(first.root())?OneClient.discover(browsedData):found;
+                    showInstances(all,chosen.equals(first.root())?first:null);
                 }
-                if(data==null||!OneClient.isData(data))throw new IOException("This folder has no OneClient registry.");
-                var found=OneClient.discover(data);
-                if(found.isEmpty())throw new IOException("No registered OneClient instances in this folder.");
-                Target selected=single?found.stream().filter(t->chosen.equals(t.root())).findFirst()
-                    .orElseThrow(()->new IOException("This instance is not registered with OneClient.")):null;
-                browsedData=data;
-                showInstances(found,selected);
             }catch(Exception ex){error(ex);}
         });
         options.addActionListener(e->{
@@ -141,11 +141,26 @@ public class ModOrbit extends JFrame {
         setLocationRelativeTo(null);
         refreshTargets();
     }
+    void importPack(PackPreset.Mode mode){
+        Target t=(Target)targets.getSelectedItem();
+        if(t==null||busy)return;
+        discard();output.setText("");
+        runTask(()->{
+            var transfer=new PackPreset(t,mode,null);
+            log(transfer.summary);
+            if(transfer.change!=null)log(transfer.change.summary());
+            var confirm=new java.util.concurrent.FutureTask<Boolean>(() ->
+                t.equals(targets.getSelectedItem())&&yes(transfer.summary+"\n\n"+mode.label+"?"));
+            SwingUtilities.invokeAndWait(confirm);
+            if(confirm.get())transfer.apply(this::log);
+            else log("Import cancelled. No files changed.");
+        });
+    }
     void showInstances(List<Target> found,Target previous){
         discard();
         targetPrompt=found.isEmpty()?"No instances found":SELECT_INSTANCE;
         targets.removeAllItems();
-        for(Target t:found)if(t.oneClientData()!=null)targets.addItem(t);
+        for(Target t:found)targets.addItem(t);
         targets.setSelectedIndex(targets.getItemCount()==1?0:-1);
         if(previous!=null)for(int i=0;i<targets.getItemCount();i++){
             Target t=targets.getItemAt(i);
@@ -155,13 +170,18 @@ public class ModOrbit extends JFrame {
         }
         select();
         targets.repaint();
-        if(targets.getItemCount()==0)status.setText("No instances found. Browse for OneClient…");
+        if(targets.getItemCount()==0)status.setText("Choose a modpack with Browse…");
     }
     void refreshTargets(){
         Target previous=(Target)targets.getSelectedItem();
         try{
             Path data=browsedData!=null?browsedData:OneClient.defaultData();
-            showInstances(data==null?List.of():OneClient.discover(data),previous);
+            var all=new ArrayList<Target>();
+            if(data!=null&&OneClient.isData(data))all.addAll(OneClient.discover(data));
+            all.addAll(Target.findPrism());
+            if(previous!=null&&previous.oneClientData()==null&&all.stream().noneMatch(t->t.root().equals(previous.root())))
+                all.add(Target.open(previous.root()));
+            showInstances(all,previous);
             if(targets.getItemCount()>0&&output.getText().startsWith("OneClient discovery failed")){output.setText("");dashboard.inventory();}
         }catch(Exception ex){
             showInstances(List.of(),null);
@@ -181,13 +201,15 @@ public class ModOrbit extends JFrame {
         discard();
         Target t=(Target)targets.getSelectedItem();
         targets.setToolTipText(t==null?null:t.root().toString());
-        game.setText(t==null?"":t.game());runtime.setText(t==null?"":t.javaVersion());build.setText(t==null?"":t.build());
+        game.setText(t==null?"":t.game());runtime.setText(t==null?"":t.javaVersion().isBlank()?Target.recommendedJava(t.game()):t.javaVersion());build.setText(t==null?"":t.build());
+        build.setToolTipText(t==null?null:t.build());
         destination.setText(t==null||t.mods()==null?"":t.mods().toString());
         destination.setToolTipText(destination.getText());
         destination.setCaretPosition(destination.getText().length());
         game.setEditable(t!=null&&t.game().isBlank());
         build.setEditable(t!=null&&t.build().isBlank()&&t.oneClientData()==null);
         runtime.setEditable(t!=null&&(t.oneClientData()==null||t.javaVersion().isBlank()));
+        dashboard.selected(t);
         updateTargetActions();
     }
 
@@ -200,19 +222,25 @@ public class ModOrbit extends JFrame {
     void updateTargetActions(){
         Selection inputs=currentInputs();
         Target t=inputs.target();
+        dashboard.availability(t);
         boolean available=t!=null&&t.issue().isBlank();
         String issue=inputs.previewIssue();
         preview.setEnabled(issue.isEmpty());
         preview.setToolTipText(issue.isEmpty()?null:issue);
-        bars.setEnabled(available&&t.hotbarRoot()!=null&&(t.game().isBlank()||PresetVersions.id(t.game())>0));
+        bars.setEnabled(available&&!t.nonFabric()&&t.hotbarRoot()!=null&&(t.game().isBlank()||PresetVersions.id(t.game())>0));
         install.setEnabled(available&&issue.isEmpty()&&t.installIssue().isBlank()&&inputs.equals(approved)&&
-            plan!=null&&(plan.count()>0||PresetVersions.id(t.game())>0&&t.oneClientData()!=null));
-        checkUpdates.setEnabled(available&&t.oneClientData()!=null&&t.installIssue().isBlank());
+            plan!=null&&(plan.count()>0||!t.nonFabric()&&PresetVersions.id(t.game())>0&&t.oneClientData()!=null));
+        checkUpdates.setEnabled(available&&!t.nonFabric()&&t.oneClientData()!=null&&t.installIssue().isBlank());
         reviewManaged.setEnabled(t!=null&&t.oneClientData()!=null);
         preview.putClientProperty("primary",!install.isEnabled());
         install.putClientProperty("primary",true);
         preview.repaint();install.repaint();
         if(t==null)status.setText(targetPrompt);
+        else if(available&&dashboard.importing()){
+            if(PresetVersions.id(t.game())<0)status.setText("No preset available for Minecraft "+t.game()+".");
+            else if(!t.canInstall())status.setText(t.installIssue().isBlank()?"Settings and hotbar imports only for this loader.":t.installIssue());
+            else status.setText("Import your settings or choose Mods to preview "+t.loaderLabel()+" downloads.");
+        }
         else if(!issue.isEmpty())status.setText(issue);
         else if(!t.installIssue().isBlank())status.setText(t.installIssue());
         else if(install.isEnabled())status.setText("Review the preview before installing.");
@@ -221,14 +249,15 @@ public class ModOrbit extends JFrame {
     }
 
     Selection currentInputs(){
-        return new Selection((Target)targets.getSelectedItem(),game.getText().trim(),"fabric",
+        Target t=(Target)targets.getSelectedItem();
+        return new Selection(t,game.getText().trim(),t==null?"fabric":t.loader(),
             build.getText().trim(),runtime.getText().trim(),
             groups.stream().filter(AbstractButton::isSelected).map(AbstractButton::getText).toList());
     }
     Selection selection()throws Exception{
         Selection s=currentInputs();
         if(s.target==null)throw new IOException("Choose a target");
-        s.target.revalidate();
+        s.target.validateInstall();
         if(!Target.isSupportedGame(s.game))throw new IOException("Enter an exact release, 1.16 or later");
         return s;
     }
@@ -242,7 +271,7 @@ public class ModOrbit extends JFrame {
         });
     }
     void previewUpdates(Selection s)throws IOException{
-        if(s.target.oneClientData()==null||!s.target.installIssue().isBlank())
+        if(s.target.nonFabric()||s.target.oneClientData()==null||!s.target.installIssue().isBlank())
             throw new IOException("Select an initialized OneClient Fabric cluster.");
         discard();
         output.setText("EXISTING MODS   /   "+s.target.mods()+"\n"+s.game+"   "+s.loader+" "+s.build+"   Java "+s.runtime+"\n\n");

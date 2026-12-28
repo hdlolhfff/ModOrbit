@@ -8,7 +8,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 final class SettingsInventory implements SettingsCopy.Snapshot {
     static final int LIMIT=2*1024*1024;
     final Target target;
-    private final boolean preset;
+    private final boolean preset,packImport;
     final FpsTransfer.Evidence evidence=new FpsTransfer.Evidence();
     private final Map<Path,Set<String>> baselineNames=new HashMap<>();
     private final Map<Path,String> pinnedJars=new HashMap<>();
@@ -67,12 +67,13 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
                 throw new IOException("Selected data root differs from pinned launcher configuration");
             var global=settings.get("global_game_settings");
             var rows=OneClient.registrationRows(data);
-            SettingsIdentity.registration(target,rows,global);
+            SettingsIdentity.registration(target,rows,global,packImport);
             var selected=rows.stream().filter(row->target.clusterId().equals(row.getFirst())).findFirst()
                 .orElseThrow(SettingsInventory::drift);
             if(registeredRow!=null&&!registeredRow.equals(selected))throw drift();
             registeredRow=List.copyOf(selected);
             root.require(OneClient.DATABASE,db);
+            if(packImport)return; // No Fabric profile, JAR or mod configuration is used for a game-file import.
             String key=target.game()+"-"+target.build();
             try(var folderDir=pin(data.resolve("metadata/versions").resolve(key))){
                 String name=key+".fabric.json";
@@ -111,11 +112,21 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
             for(var p:all.toList()){
                 if(p.pid()==ProcessHandle.current().pid()||!p.isAlive())continue;
                 var info=p.info();
+                // A short-lived process may exit between enumeration and info().
+                // Re-query it before failing a write. Keep blocking any live unknown.
+                for(int retry=0;retry<3&&info.command().isEmpty()&&p.isAlive()&&
+                        current.equals(info.user().orElse(File.separatorChar=='\\'?"":current));retry++){
+                    java.util.concurrent.locks.LockSupport.parkNanos(10_000_000L);
+                    SettingsCopy.uninterrupted();
+                    info=p.info();
+                }
                 String command=info.command().orElse("");
-                if(command.isEmpty()&&current.equals(info.user().orElse(File.separatorChar=='\\'?"":current)))
-                    throw new IOException("Unable to identify a same-user process");
+                if(command.isEmpty()&&current.equals(info.user().orElse(File.separatorChar=='\\'?"":current))){
+                    if(!p.isAlive())continue;
+                    throw new IOException("Unable to identify a same-user process ("+p.pid()+")");
+                }
                 if(SettingsIdentity.gameProcess(command,info.arguments().orElse(null)))
-                    throw new IOException("Minecraft may be running. Quit the game and wait for it to exit before continuing.");
+                    throw new IOException("Minecraft may be running (process "+p.pid()+"). Quit the game and wait for it to exit before continuing.");
             }
         }catch(RuntimeException e){throw new IOException("Cannot establish process state",e);}
     }
@@ -157,7 +168,15 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
             owned.addAll(SettingsIdentity.ownership(metadata(dir,name,s,LIMIT)));
         }
     }
-    private enum Scope { COPY, PRESET, GAME_ONLY, OWNERSHIP }
+    private enum Scope { COPY, PRESET, GAME_ONLY, OWNERSHIP, PACK }
+    static void checkPack(Target target,Path game,boolean options,boolean bar)throws IOException{
+        var state=new SettingsInventory(target,(t,path)->path.equals(game),target.nonFabric()?Scope.PACK:Scope.OWNERSHIP);
+        if(!game.equals(state.game))throw drift();
+        for(String file:List.of(SettingsRules.OPTIONS,"hotbar.nbt")){
+            if((file.equals(SettingsRules.OPTIONS)?options:bar)&&state.owned.contains(file))
+                throw new IOException("This pack lists "+game.resolve(file)+" as a launcher-managed file, even when OneClient is closed.");
+        }
+    }
     static void checkNewOptions(Target t,Path confirmed)throws IOException{
         if(!PresetVersions.destination(t))throw drift();
         var state=new SettingsInventory(t,(cluster,path)->false,Scope.OWNERSHIP);
@@ -195,7 +214,8 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
         }
     }
     private SettingsInventory(Target t,SettingsCopy.SharedConsent consent,Scope scope)throws IOException{
-        SettingsIdentity.eligible(t);
+        packImport=scope==Scope.PACK;
+        SettingsIdentity.eligible(t,packImport);
         this.preset=scope==Scope.PRESET||scope==Scope.GAME_ONLY;
         target=t;
         registration();
@@ -218,7 +238,7 @@ final class SettingsInventory implements SettingsCopy.Snapshot {
             }
             // File ownership depends only on registration, game folder and
             // overrides. Unrelated JARs and settings may be unreadable.
-            if(scope==Scope.OWNERSHIP){verify();return;}
+            if(scope==Scope.OWNERSHIP||packImport){verify();return;}
             listing.put(game,root.current());
             var names=new HashSet<>(root.names());
             baselineNames.put(game,Set.copyOf(names));

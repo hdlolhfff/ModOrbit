@@ -1,19 +1,16 @@
-## Mod-Orbit-Version-5.3.1
+## ModOrbit 5.4
 
-GitHub tag `6.0` contains ModOrbit **5.3.1** for both platforms.
-
-- Faster Mac previews use the system HTTPS client for Modrinth downloads and verify each archive by SHA-512. A stalled preview can retry once in compatibility mode.
-- ModOrbit retries a database read when OneClient changes its records during verification. It never automatically repeats an installation.
-- Fixed a dependency check that could reject a compatible release when another mod required an exact version.
-- Install up to five independent mods at once. ModOrbit verifies each group before installing dependent mods.
+- Importing the bundled settings now sets Minecraft’s GUI scale to **3×**. You can change it later in Video Settings. Importing just the hotbar leaves your scale alone.
+- The new black hole icon shows **5.4** on Mac and Windows.
+- Preview and install compatible mods on Fabric, Forge, NeoForge and Quilt. ModOrbit skips releases it cannot verify. Quilt requires an explicit match.
+- Use **Import hotbar**, **Import settings** or **Import both** across loaders. These buttons use the bundled presets directly. The original 1.21.11 hotbar is converted for supported older versions, which may omit newer items or effects.
+- Fixed a OneClient check that could mistake a nested file such as FancyMenu’s options for the game’s main settings.
 
 ### Downloads
 
-- **Apple Silicon Mac** — Extract `Mod-Orbit-Version-5.3.1-macOS-arm64.zip` and open the app. It is ad-hoc signed and unnotarized.
-- **Windows x64** — Run `Mod-Orbit-Version-5.3.1.exe`. It is unsigned.
+- **Apple Silicon Mac** — Extract `Mod-Orbit-Version-5.4-macOS-arm64.zip` and open the app. It is ad-hoc signed and unnotarized.
+- **Windows x64** — Run `Mod-Orbit-Version-5.4.exe`. It is unsigned.
 
-Both downloads include Java, the personal settings preset and the Minecraft 1.21.11 saved hotbar. The source archives omit the personal hotbar. Keep the personalized builds private.
+Both downloads include Java, the personal settings preset and the saved hotbar. The source archives omit the personal hotbar. Keep these personalized builds private. Use `SHA256SUMS.txt` to verify the downloads.
 
-Close Minecraft before installing. Check the destination in **Preview & verify**. Every selection applies compatible settings and a matching hotbar to supported OneClient instances on confirmation. Shared folders affect every instance using them. ModOrbit backs up replaced settings and hotbars.
-
-Review the preview for skipped mods. Minecraft gameplay compatibility has not been verified for every combination.
+Close Minecraft first and review the destination before confirming. ModOrbit backs up settings and hotbars it replaces. Shared folders affect every instance using them. Mod previews cannot guarantee in-game compatibility.

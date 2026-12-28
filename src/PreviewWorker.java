@@ -27,7 +27,7 @@ final class PreviewWorker {
         var target=Target.open(Path.of(decode(fields[1])));
         if(!identity(target).equals(fields[2]))throw new IOException("Instance changed. Refresh and preview again.");
         String categories=decode(fields[6]);
-        return new ModOrbit.Selection(target,decode(fields[3]),"fabric",decode(fields[4]),decode(fields[5]),
+        return new ModOrbit.Selection(target,decode(fields[3]),target.loader(),decode(fields[4]),decode(fields[5]),
             categories.isEmpty()?List.of():List.of(categories.split(",")));
     }
     private static void report(String status,Exception failure){

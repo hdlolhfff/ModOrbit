@@ -26,6 +26,7 @@ record Versions(List<Integer> nums,String pre) implements Comparable<Versions>{
         return Integer.compare(a1.length,b1.length);
     }
     static boolean accepts(Json rule,String version){
+        if(rule.value() instanceof LoaderManifest.Range range)return range.matches(version);
         if(rule.value()==null)return true;
         if(rule.value() instanceof List){
             boolean unknown=false;

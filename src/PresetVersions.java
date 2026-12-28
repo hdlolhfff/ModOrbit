@@ -19,6 +19,10 @@ final class PresetVersions {
     private static void releases(String base,int... versions){
         for(int i=0;i<versions.length;i++)VERSIONS.put(base+(i==0?"":"."+i),versions[i]);
     }
+    static String game(String id)throws java.io.IOException{
+        for(var e:VERSIONS.entrySet())if(e.getValue().toString().equals(id))return e.getKey();
+        throw new java.io.IOException("Unknown options.txt version. Launch the pack once, then close Minecraft.");
+    }
     static int id(String game){return VERSIONS.getOrDefault(game,-1);}
     static boolean destination(Target t){
         return t!=null&&t.root()!=null&&t.root().equals(t.hotbarRoot())&&id(t.game())>0;

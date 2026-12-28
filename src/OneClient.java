@@ -8,7 +8,7 @@ final class OneClient {
     static final String CLUSTERS = "clusters";
     static final String INSTANCE = ".instance.json";
     private static final String READY_STAGE = "3";
-    private static final List<String> LOADERS = List.of("vanilla", "forge", "neoforge", "quilt", "fabric", "ornithe");
+    static final List<String> LOADERS = List.of("vanilla", "forge", "neoforge", "quilt", "fabric", "ornithe");
     private static final String QUERY = """
         SELECT c.id, c.name, c.folder_name, c.mc_version, c.mc_loader,
                c.mc_loader_version, c.stage, s.java_path, s.launch_args, s.launch_env,
@@ -106,10 +106,19 @@ final class OneClient {
         boolean dedicated = Files.isRegularFile(folder.resolve(".dedicated_directory"), NOFOLLOW_LINKS);
         try {
             if (!folder.toRealPath().equals(folder)) throw new IOException("OneClient cluster folder is redirected.");
-            if (!loader.equals("fabric")) throw new IOException("This cluster uses " + loader + ". ModOrbit supports Fabric.");
             if (!Target.isSupportedGame(game)) throw new IOException("Unsupported Minecraft release: " + game);
             if (modOverride(row.get(8), row.get(9), global.str("launch_args"), global.str("launch_env")))
-                throw new IOException("OneClient launch settings override Fabric mod locations.");
+                throw new IOException("OneClient launch settings override mod locations.");
+            if(!loader.equals("fabric")){
+                if(!row.get(6).equals(READY_STAGE))throw new IOException("Finish setting up this pack in OneClient.");
+                if(loader.equals("unknown"))loader="loader-"+loaderId;
+                String reason=!Target.supportedLoader(loader)?"Settings and hotbar only for this loader.":
+                    !Target.buildMatches(loader,pin)?"Confirm a loader version in OneClient for mod installation.":
+                    !dedicated&&!Files.isRegularFile(folder.resolve(".oneclient-mods.json"),NOFOLLOW_LINKS)?
+                        "No confirmed OneClient mod directory. Settings and hotbar imports are available.":"";
+                return new Target(folder,name,game,loader,pin,row.get(11),folder.resolve("mods"),
+                    dedicated?folder:null,data,id,"",reason);
+            }
             Profile profile = profile(data.resolve("metadata/versions"), game, pin);
             build = profile.build();
             Path modDir = folder.resolve("mods");

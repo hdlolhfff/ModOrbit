@@ -14,8 +14,11 @@ final class PreviewEngine implements AutoCloseable {
     Summary prepare(ModOrbit.Selection s,boolean updatesOnly)throws Exception{
         close();
         target=s.target();
-        target.revalidate();
+        target.validateInstall();
+        if(!target.loader().equals(s.loader())||!target.game().equals(s.game())||
+            !target.build().isBlank()&&!target.build().equals(s.build()))throw new IOException("Pack selection changed.");
         if(updatesOnly){
+            if(target.nonFabric())throw new IOException("Update checks require Fabric.");
             try(var updates=new ModUpdates(target,s.runtime(),log)){
                 updates.parallelChecks(log);
                 updates.preview();
@@ -25,7 +28,8 @@ final class PreviewEngine implements AutoCloseable {
             }
         }
         if(!s.previewIssue().isEmpty())throw new IOException(s.previewIssue());
-        log.accept("Checking installed mods for "+s.game()+" / Fabric "+s.build()+" / Java "+s.runtime()+" / "+s.categories());
+        log.accept("Checking installed mods for "+s.game()+" / "+target.loaderLabel()+" "+s.build()+" / Java "+s.runtime()+" / "+s.categories());
+        if(java.nio.file.Files.notExists(target.mods()))throw new IOException("Launch the pack once to create its mods folder, then close Minecraft.");
         Installer p=new Installer(target,s.game(),s.loader(),log);
         try(var workers=p.workers){
             p.parallelChecks(log);
@@ -47,17 +51,20 @@ final class PreviewEngine implements AutoCloseable {
             int count=p.files.size()-p.reused.size();
             log.accept("\nPREVIEW   "+count+" staged (runtime untested)   /   "+p.failed.size()+" skipped   /   "+p.mods);
             if(!target.installIssue().isBlank())log.accept(target.installIssue());
-            preset=InstallPreset.preview(target,log);
-            log.accept("ON INSTALL   "+preset.details());
+            if(!target.nonFabric())preset=InstallPreset.preview(target,log);
+            String details=preset==null?"Mods only. Use the import buttons for settings and hotbar.":preset.details();
+            log.accept("ON INSTALL   "+details);
             plan=p;
-            return new Summary(count,preset.details(),Set.copyOf(p.files.keySet()));
+            return new Summary(count,details,Set.copyOf(p.files.keySet()));
         }catch(Exception|Error ex){p.close();throw ex;}
     }
     void install()throws Exception{
         if(plan==null||!target.installIssue().isBlank())throw new IOException("No installable preview. Preview again.");
-        target.revalidate();
-        preset.guard(target);
+        target.validateInstall();
+        SettingsInventory.requireGameClosed();
+        if(preset!=null)preset.guard(target);
         plan.install();
+        if(preset==null){log.accept("Mod files verified. Settings and hotbar unchanged.");return;}
         log.accept("Mod files verified. Checking built-in options and hotbar…");
         try{preset.apply(target,log);}
         catch(Exception failure){throw new IOException("Mod installation finished. Preset incomplete. "+ModOrbit.message(failure),failure);}

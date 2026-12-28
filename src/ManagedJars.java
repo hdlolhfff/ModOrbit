@@ -14,7 +14,7 @@ final class ManagedJars {
 
     static ManagedJars open(Target target,Path mods)throws IOException{
         if(target==null||target.oneClientData()==null||!target.clusterId().matches("[0-9]+")||
-            !target.issue().isBlank()||!target.loader().equals("fabric")||
+            !target.issue().isBlank()||!Target.supportedLoader(target.loader())||
             !mods.equals(target.mods())||!mods.equals(target.root().resolve("mods"))||
             !target.root().getParent().equals(target.oneClientData().resolve(OneClient.CLUSTERS))||
             !target.root().toRealPath().equals(target.root()))

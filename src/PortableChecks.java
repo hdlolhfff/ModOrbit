@@ -10,11 +10,21 @@ final class PortableChecks {
             var doc=PreferenceDocument.options(new String(PortablePreset.options(game),StandardCharsets.UTF_8));
             check(doc.values.get("version").equals(Integer.toString(PresetVersions.id(game))),"wrong version");
             check(doc.values.get("renderDistance").equals("24")&&doc.values.get("fov").equals("1.0"),"settings");
+            check("3".equals(doc.values.get("guiScale")),"GUI scale for "+game);
             check(doc.values.containsKey("simulationDistance")== (PresetVersions.id(game)>=2860),"simulation distance");
             check(!doc.values.containsKey("lastServer")&&!doc.values.containsKey("resourcePacks"),"personal data");
         }
-        check(!PortablePreset.hasBar("1.21.1"),"wrong NBT release");
-        try{PortablePreset.bar("1.21.1");throw new AssertionError("wrong hotbar");}catch(IOException expected){}
+        check(!PortablePreset.hasBar("1.15.2"),"unsupported release");
+        try{PortablePreset.bar("1.15.2");throw new AssertionError("wrong hotbar");}catch(IOException expected){}
+        if(PortablePreset.hasBar("1.21.11")){
+            for(String game:List.of("1.16","1.20.1","1.20.4","1.20.5","1.21.1","1.21.4","1.21.5","1.21.10")){
+                var data=PortablePreset.bar(game);
+                Hotbar.verify(data,game);
+                data[0]=0;
+                check(PortablePreset.bar(game)[0]==10,"preset cache isolation");
+            }
+            check(Arrays.equals(PortablePreset.bar("1.21.11"),PortablePreset.bar("26.4.1")),"future migration");
+        }
         if(args.length==0){System.out.println("PASS built-in options and hotbar gating");return;}
         var root=Path.of(args[0]).toRealPath();
         if(!Files.isRegularFile(root.resolve(".modorbit-test-fixture"))||Files.exists(root.resolve("options.txt"))

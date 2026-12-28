@@ -54,7 +54,7 @@ final class PersonalPreset {
         p.option("Render distance","24 chunks","renderDistance","24",CHUNKS);
         p.option("Simulation distance","10 chunks","simulationDistance","10",CHUNKS);
         p.option("Brightness","Default","gamma","0.5",UNIT);
-        p.option("GUI scale","4×","guiScale","4",SettingsRules.number(0,64,true));
+        p.option("GUI scale","3×","guiScale","3",SettingsRules.number(0,64,true));
         p.option("Fullscreen mode","Exclusive","exclusiveFullscreen","true",BOOL);
         p.option("Fullscreen resolution","Current","fullscreenResolution","",PresetFiles.RESOLUTION);
         p.option("VSync","On","enableVsync","true",BOOL);

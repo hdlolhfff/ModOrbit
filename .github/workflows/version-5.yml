@@ -1,8 +1,8 @@
-name: ModOrbit 5.3.1 Windows standalone
+name: ModOrbit 5.4 Windows standalone
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'inventory.json', '.github/workflows/version-5.yml', 'windows/**', 'standalone/**', 'build.cmd']
+    paths: ['src/**', 'inventory.json', 'assets/**', 'loader_dependencies.py', 'ANTLR-LICENSE.txt', '.github/workflows/version-5.yml', 'windows/**', 'standalone/**', 'build.cmd']
   workflow_dispatch:
     inputs:
       mac_asset:
@@ -72,7 +72,7 @@ jobs:
           data = pathlib.Path("work/mac.zip").read_bytes()
           path = pathlib.Path("presets/1.21.11/hotbar.nbt")
           with zipfile.ZipFile(io.BytesIO(data)) as archive:
-              jar = archive.read("Mod-Orbit-Version-5.3.1.app/Contents/app/ModOrbit.jar")
+              jar = archive.read("Mod-Orbit-Version-5.4.app/Contents/app/ModOrbit.jar")
           with zipfile.ZipFile(io.BytesIO(jar)) as app:
               hotbar = app.read(path.as_posix())
           path.parent.mkdir(parents=True, exist_ok=True)
@@ -93,19 +93,21 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           $files = Get-ChildItem src\*.java | Where-Object Name -ne 'PinnedDirectory.java'
-          javac -proc:none --release 25 -encoding UTF-8 -d work\checks $files.FullName windows\PinnedDirectory.java
+          javac -cp "dist\ModOrbit.jar" -proc:none --release 25 -encoding UTF-8 -d work\checks $files.FullName windows\PinnedDirectory.java
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($test in 'ParallelInstallChecks','PortableChecks','ReleaseChecks') {
+          $tests = @('ParallelInstallChecks','PortableChecks','ReleaseChecks')
+          if (Test-Path presets/1.21.11/hotbar.nbt) { $tests += 'PackChecks' }
+          foreach ($test in $tests) {
             java --enable-native-access=ALL-UNNAMED -Xmx3g -cp "dist\ModOrbit.jar;work\checks" $test
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           $png = Join-Path $env:RUNNER_TEMP "modorbit-smoke.png"
-          $p = Start-Process -FilePath .\dist\Mod-Orbit-Version-5.3.1.exe -ArgumentList '--smoke', ('"' + $png + '"') -PassThru
+          $p = Start-Process -FilePath .\dist\Mod-Orbit-Version-5.4.exe -ArgumentList '--smoke', ('"' + $png + '"') -PassThru
           if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0 -or !(Test-Path $png)) { throw "EXE startup check failed" }
-          Get-FileHash dist\Mod-Orbit-Version-5.3.1.exe
+          Get-FileHash dist\Mod-Orbit-Version-5.4.exe
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
           name: windows-x64
-          path: dist/Mod-Orbit-Version-5.3.1.exe
+          path: dist/Mod-Orbit-Version-5.4.exe
           if-no-files-found: error

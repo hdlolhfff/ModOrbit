@@ -1,6 +1,14 @@
-# ModOrbit 5.3.1
+# ModOrbit 5.4
 
-ModOrbit previews and installs client mods into existing Minecraft Java Edition Fabric instances.
+ModOrbit previews and installs client mods into existing Minecraft Java Edition instances using Fabric, Forge, NeoForge or Quilt.
+
+## Choosing a loader and importing preferences
+
+ModOrbit detects OneClient and Prism instances. Browse can also read CurseForge and Modrinth pack metadata. A game folder with a recognized `options.txt` but no loader metadata supports imports only.
+
+**Imports** opens automatically for non-Fabric packs. Choose **Import hotbar**, **Import settings** or **Import both**. Review the destination, especially for shared game folders. ModOrbit backs up files it replaces. Importing settings sets GUI Scale to 3× where supported. You can change it later in Minecraft’s Video Settings. Imports merge compatible Minecraft options and leave mod-specific configs alone. The three import buttons use the bundled preset directly. The original Minecraft 1.21.11 hotbar is included unchanged. Earlier releases get a converted copy with the same nine rows. Newer items and effects can be omitted or simplified. Later releases get the original file for Minecraft to upgrade. The separate file import under Tools is for manual use.
+
+Switch to **Mods** for downloads. Preview checks release tags, loader manifests, dependencies and file hashes. The catalog version is a reference, and Activity shows which releases match your pack. Forge and NeoForge use separate manifests and version ranges. NeoForge also checks its language loader version against its Maven metadata. Quilt requires an explicit Quilt release tag and may have few verified matches. Unverifiable dependencies are skipped. Close Minecraft before installing. Non-Fabric mod installs leave settings and hotbars alone.
 
 ## Getting started
 
@@ -22,14 +30,16 @@ A matching filename or published size locates candidates, including renamed file
 
 ## Downloads
 
-Download the [5.3.1 release](https://github.com/hdlolhfff/ModOrbit/releases/tag/6.0). On Apple Silicon, extract the ZIP and open the .app. On Windows x64, run the standalone EXE. Both include Java. The Mac app uses an ad-hoc signature and has no notarization. The EXE is unsigned. Compare your download with `SHA256SUMS.txt` before opening it.
+Download the [5.4 release](https://github.com/hdlolhfff/ModOrbit/releases/tag/5.4). On Apple Silicon, extract the ZIP and open the .app. On Windows x64, run the standalone EXE. Both include Java. The Mac app uses an ad-hoc signature and has no notarization. The EXE is unsigned. Compare your download with `SHA256SUMS.txt` before opening it.
 
-1. Close Minecraft. Use **Refresh** to detect OneClient and Prism instances. Use **Browse** to select a OneClient data folder, its `clusters` folder, or an individual registered cluster. You can also browse to a Prism instance or standalone Fabric game folder.
-2. Select an instance and check **Game**, **Loader**, **Build**, **Game Java** and **Mods**. For a standalone Fabric folder, enter the exact game release, Fabric Loader build and game Java version from the launcher.
+1. Close Minecraft. Use **Refresh** to detect OneClient and Prism instances. Use **Browse** to select a OneClient data folder, its `clusters` folder, or an individual registered cluster. You can also browse to a Prism instance or supported modpack folder.
+2. Select an instance and check **Game**, **Loader**, **Build**, **Game Java** and **Mods**. Confirm the Java version against your launcher.
 3. Select **FPS**, **PvP**, **QoL** or **All**, then use **Preview & verify**. Review the destination, ready files and skips. ModOrbit stages candidate JARs in temporary storage. Only a confirmed **Install** writes JARs.
 4. If the cluster, settings or files changed, refresh and preview again. Existing JARs are preserved. An identical verified active JAR can satisfy a dependency. Disabled JARs remain inactive.
 
 ## Automatic personal preset
+
+The personal preset sets Minecraft GUI Scale to **3×**. You can change it in Video Settings after importing.
 
 For supported, registered OneClient Fabric instances, **Install** applies the same saved preferences with **FPS**, **PvP**, **QoL**, combinations and **All**, even when all the mods are already installed. Check the destination in the confirmation. **A shared game folder affects every instance using it.** ModOrbit checks current settings after mod installation and backs up files before replacement. An incomplete preset does not undo installed mods.
 
@@ -49,7 +59,7 @@ ModOrbit uses system SQLite and automatically detects `~/Library/Application Sup
 
 Fabric Loader 0.15 or newer lets OneClient use `clusters\<registered folder>\mods`, including clusters with shared game directories. The Mods field shows that destination before preview. ModOrbit blocks overridden or redirected mods locations and older managed layouts. If the database has pending journal data, close OneClient before refreshing. [OneClient launch logic](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/launch.rs) · [Fabric mods folder rules](https://github.com/Polyfrost/OneLauncher/blob/main/packages/oneclient_core/src/game/fabric.rs)
 
-- Ornithe and other non-Fabric loaders are visible with an availability message.
+- Ornithe, vanilla and unrecognized loaders support imports only for recognized game versions.
 - A cluster with incomplete setup or no pinned build can be previewed when there is exactly one verifiable cached launch profile. Complete setup and confirm the build in OneClient before installing.
 - Game Java comes from the configured runtime when available. For automatic selection, ModOrbit uses the cached launch profile or OneClient’s bundle Java major.
 
@@ -89,9 +99,9 @@ The hotbar must have the target release’s DataVersion. ModOrbit skips an unava
 
 ## Build
 
-Use JDK 25 on the target OS. Build outputs are platform-specific. Run these commands from the repository root.
+Use JDK 25 and Python 3.11 or newer on the target OS. The first build fetches checksum-pinned dependencies from Maven Central. Build outputs are platform-specific. Run these commands from the repository root.
 
 - Apple Silicon macOS — `bash build.sh package` produces `packages/ModOrbit.app`. Specify a fresh destination after `package` for a rebuild.
-- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.3.1.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
+- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.4.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
 
 Omit `package` for just `dist/ModOrbit.jar`. Include `--enable-native-access=ALL-UNNAMED` when running a JAR directly. The packaging commands do not run runtime or Minecraft compatibility tests.

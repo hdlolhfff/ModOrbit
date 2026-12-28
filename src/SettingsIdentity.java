@@ -13,16 +13,17 @@ final class SettingsIdentity {
     }
     static String label(Target t){
         return (t.hotbarRoot()==null?"Shared":"Dedicated")+" #"+t.clusterId()+"  "+t.game()+
-            "  Fabric "+t.build()+"  "+display(t.root().toString());
+            "  "+t.loaderLabel()+" "+t.build()+"  "+display(t.root().toString());
     }
-    static void eligible(Target t)throws IOException{
+    static void eligible(Target t)throws IOException{eligible(t,false);}
+    static void eligible(Target t,boolean pack)throws IOException{
         if(t==null||t.oneClientData()==null||t.root()==null||!t.root().isAbsolute()||
            !t.root().equals(t.root().normalize())||t.hotbarRoot()!=null&&!t.root().equals(t.hotbarRoot())||
            !t.oneClientData().resolve(OneClient.CLUSTERS).equals(t.root().getParent())||
-           !t.root().resolve("mods").equals(t.mods())||!"fabric".equals(t.loader())||
-           !t.issue().isBlank()||!t.installIssue().isBlank()||!Target.validBuild(t.build())||
+           !t.root().resolve("mods").equals(t.mods())||!t.issue().isBlank()||
+           (pack?!t.nonFabric():!"fabric".equals(t.loader())||!t.installIssue().isBlank()||!Target.validBuild(t.build()))||
            !t.clusterId().matches("[1-9][0-9]*")||!Target.isSupportedGame(t.game()))
-            throw new IOException("Choose a ready, registered Fabric cluster with a pinned build");
+            throw new IOException(pack?"Choose a ready, registered OneClient instance.":"Choose a ready, registered Fabric cluster with a pinned build");
     }
     static void unique(Target t,List<Target> registered)throws IOException{
         eligible(t);
@@ -58,8 +59,11 @@ final class SettingsIdentity {
                         if(normal.equals("config")||normal.equals("profiles")||normal.startsWith("profiles/")||
                             normal.endsWith("/"+fileName)||normal.equals(fileName))result.add("config/"+fileName);
                     }
-                    if(normal.equals("hotbar.nbt")||normal.endsWith("/hotbar.nbt"))result.add("hotbar.nbt");
+                    // Bundle paths are relative to this game directory. A mod's
+                    // config/fancymenu/options.txt is a different file.
+                    if(normal.equals("hotbar.nbt")||normal.equals(SettingsRules.OPTIONS))result.add(normal);
                     for(String path:SettingsRules.files()){
+                        if(path.equals(SettingsRules.OPTIONS))continue;
                         String key=path.toLowerCase(Locale.ROOT);
                         if(normal.equals(key)||normal.endsWith("/"+key)||key.startsWith(normal+"/")||
                            key.endsWith("/"+normal))result.add(path);
@@ -75,16 +79,21 @@ final class SettingsIdentity {
                value.contains("-Dfabric.configDir=");
     }
     static void registration(Target t,List<List<String>> rows,Json global)throws IOException{
-        eligible(t);
+        registration(t,rows,global,false);
+    }
+    static void registration(Target t,List<List<String>> rows,Json global,boolean pack)throws IOException{
+        eligible(t,pack);
         String leaf=t.root().getFileName().toString();
         int count=0;
+        int loader=OneClient.LOADERS.indexOf(t.loader());
+        String expected=loader>=0?Integer.toString(loader):t.loader().replaceFirst("^loader-","");
         for(var row:rows){
             if(row.size()!=12)throw new IOException("Invalid registration row");
             if(!row.get(0).equals(t.clusterId())&&!row.get(2).equalsIgnoreCase(leaf))continue;
             count++;
             if(!row.get(0).equals(t.clusterId())||!row.get(2).equals(leaf)||!row.get(1).equals(t.name())||
-               !row.get(3).equals(t.game())||!row.get(4).equals("4")||!row.get(5).equals(t.build())||
-               !row.get(6).equals("3")||!OneClient.usesClusterMods(t.build()))
+               !row.get(3).equals(t.game())||!row.get(4).equals(expected)||!row.get(5).equals(t.build())||
+               !row.get(6).equals("3")||!pack&&!OneClient.usesClusterMods(t.build()))
                 throw new IOException("Registration changed or ambiguous");
             for(String value:List.of(row.get(8),row.get(9),global.str("launch_args"),global.str("launch_env")))
                 if(overridesLocation(value)||value.contains("--gameDir")||value.contains("@"))
@@ -97,7 +106,8 @@ final class SettingsIdentity {
         if(exe.contains("minecraft"))return true;
         if(args==null||args.length==0)return exe.startsWith("java");
         return Arrays.stream(args).anyMatch(a->a.startsWith("net.minecraft.client.")||
-            a.endsWith(".KnotClient")||a.endsWith(".KnotServer")||a.startsWith("net.minecraft.server.")||
+            a.equals("cpw.mods.bootstraplauncher.BootstrapLauncher")||a.equals("cpw.mods.modlauncher.Launcher")||
+            a.equals("net.neoforged.bootstrap.BootstrapLauncher")||a.endsWith(".KnotClient")||a.endsWith(".KnotServer")||a.startsWith("net.minecraft.server.")||
             a.equals("--gameDir")||a.startsWith("--gameDir=")||a.startsWith("--assetsDir=")||
             a.equals("--assetsDir")||a.startsWith("-Dminecraft.launcher.")||a.startsWith("-Dfabric.modsFolder=")||
             a.startsWith("-Dfabric.gameDir=")||exe.startsWith("java")&&a.startsWith("@"));

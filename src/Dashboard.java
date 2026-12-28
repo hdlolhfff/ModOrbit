@@ -12,6 +12,11 @@ final class Dashboard extends Theme {
     private final JToggleButton inventory=new JToggleButton("Inventory"),activity=new JToggleButton("Activity");
     private final List<JComponent> actions=new ArrayList<>();
     private final ModOrbit app;
+    private final JToggleButton modsTab=new JToggleButton("Mods"),importsTab=new JToggleButton("Imports");
+    private final CardLayout actionsView=new CardLayout();
+    private final JPanel choices=panel(actionsView);
+    private final JLabel loaderCaption=caption("Loader"),hint=caption(""),importHint=caption("");
+    private final java.util.List<JButton> imports=new ArrayList<>();
     private final JButton tools=new JButton("Tools  ▾");
     private final JPopupMenu menu=new JPopupMenu();
     private final JTextField search=new JTextField(15){
@@ -81,7 +86,7 @@ final class Dashboard extends Theme {
         combo(app);actions.add(app.targets);line(side,app.targets,37,10);
         action(app.browse);action(app.refresh);
         line(side,row(app.browse,app.refresh),34,8);
-        line(side,row(caption("Minecraft"),caption("Fabric"),caption("Game Java")),18,18);
+        line(side,row(caption("Minecraft"),loaderCaption,caption("Game Java")),18,18);
         for(var f:List.of(app.game,app.build,app.runtime,app.destination)){
             field(f);actions.add(f);f.setFont(normal.deriveFont(13f));f.setColumns(0);
         }
@@ -91,7 +96,17 @@ final class Dashboard extends Theme {
         line(side,app.destination,33,4);
         var rule=new JSeparator();rule.setForeground(edge);rule.setBackground(edge);
         line(side,rule,1,20);
-        line(side,label("Mod selection",text,bold.deriveFont(17f)),24,18);
+        var sections=new ButtonGroup();
+        for(var tab:List.of(modsTab,importsTab)){
+            button(tab);actions.add(tab);sections.add(tab);
+            tab.addActionListener(e->{
+                actionsView.show(choices,tab==modsTab?"mods":"imports");
+                app.updateTargetActions();
+            });
+        }
+        line(side,row(modsTab,importsTab),34,14);
+        var modPanel=panel(null);
+        modPanel.setLayout(new BoxLayout(modPanel,BoxLayout.Y_AXIS));
         var categories=panel(new GridLayout(1,4,6,0));
         for(String name:List.of("FPS","PvP","QoL","All")){
             var b=new JToggleButton(name);app.groups.add(b);button(b);
@@ -106,12 +121,26 @@ final class Dashboard extends Theme {
                 app.inputsChanged();
             });
         }
-        line(side,categories,36,10);
-        line(side,label("Built-in settings • Hotbar for 1.21.11",muted,normal.deriveFont(12f)),20,7);
+        line(modPanel,categories,36,10);
+        line(modPanel,hint,20,7);
         action(app.preview);action(app.install);action(app.checkUpdates);
         app.install.setEnabled(false);
         var primary=panel(new BorderLayout(8,0));primary.add(app.preview);primary.add(app.install,BorderLayout.EAST);
-        line(side,primary,41,14);
+        line(modPanel,primary,41,14);
+        modPanel.add(Box.createVerticalGlue());
+        choices.add(modPanel,"mods");
+        var files=panel(null);
+        files.setLayout(new BoxLayout(files,BoxLayout.Y_AXIS));
+        for(var mode:PackPreset.Mode.values()){
+            var button=new JButton(mode.label);
+            action(button);imports.add(button);
+            button.putClientProperty("primary",mode==PackPreset.Mode.BOTH);
+            button.addActionListener(e->app.importPack(mode));
+            line(files,button,34,6);
+        }
+        line(files,importHint,18,6);
+        choices.add(files,"imports");
+        line(side,choices,146,4);
         side.add(Box.createVerticalGlue());
         line(side,app.checkUpdates,36,18);
         root.add(side,BorderLayout.WEST);
@@ -141,6 +170,24 @@ final class Dashboard extends Theme {
         footer.add(app.status);button(cancel);footer.add(cancel,BorderLayout.EAST);root.add(footer,BorderLayout.SOUTH);
         inventory();
     }
+    boolean importing(){return importsTab.isSelected();}
+    void selected(Target target){
+        boolean pack=target!=null&&target.nonFabric();
+        loaderCaption.setText(target==null?"Loader":target.loaderLabel());
+        hint.setText(pack||target!=null&&target.oneClientData()==null?"Mods only • Settings are in Imports":"Includes settings and compatible hotbar");
+        importHint.setText(target!=null&&PortablePreset.hasBar(target.game())?
+            "Built-in settings and hotbar • "+target.game():"No bundled hotbar for this version");
+        (pack?importsTab:modsTab).setSelected(true);
+        actionsView.show(choices,pack?"imports":"mods");
+        app.checkUpdates.setVisible(!pack&&target!=null&&target.oneClientData()!=null);
+    }
+    void availability(Target t){
+        boolean ready=t!=null&&t.issue().isEmpty()&&PresetVersions.id(t.game())>0;
+        imports.forEach(b->b.setEnabled(ready));
+        importsTab.setEnabled(ready);
+        modsTab.setEnabled(t==null||!t.nonFabric()||t.canInstall());
+        modsTab.setToolTipText(t==null?null:t.installIssue());
+    }
     void activity(){show(false);}
     void inventory(){show(true);}
     private void show(boolean catalog){
@@ -153,7 +200,7 @@ final class Dashboard extends Theme {
         actions.forEach(c->c.setEnabled(!busy));
     }
     private JComponent table()throws Exception{
-        var model=new DefaultTableModel(new String[]{"Mod","Category","Version"},0){
+        var model=new DefaultTableModel(new String[]{"Mod","Category","Catalog version"},0){
             public boolean isCellEditable(int r,int c){return false;}
         };
         for(Json mod:Resolver.inventory())model.addRow(new Object[]{mod.str("name"),mod.str("category"),mod.str("version")});
