@@ -46,7 +46,7 @@ jobs:
           ditto -x -k dist/Mod-Orbit-Version-5.5-macOS-arm64.zip work/check
           app=work/check/Mod-Orbit-Version-5.5.app
           codesign --verify --deep --strict "$app"
-          lipo -verify_arch arm64 "$app/Contents/MacOS/ModOrbit"
+          lipo "$app/Contents/MacOS/ModOrbit" -verify_arch arm64
           "$app/Contents/MacOS/ModOrbit" --smoke "$PWD/work/smoke.png"
           test -s work/smoke.png
       - uses: actions/upload-artifact@v4
