@@ -1,4 +1,4 @@
-"""Build the native x64 standalone launcher from the current ModOrbit 5.5 app image."""
+"""Build the native x64 standalone launcher from the current ModOrbit 5.6 app image."""
 
 import argparse
 import ctypes
@@ -18,7 +18,7 @@ ERROR_INSUFFICIENT_BUFFER = 122
 
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="5.5.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
+  <assemblyIdentity version="5.6.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
       <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
@@ -29,8 +29,8 @@ MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 VERSION_INFO = r"""
 1 VERSIONINFO
-FILEVERSION 5,5,0,0
-PRODUCTVERSION 5,5,0,0
+FILEVERSION 5,6,0,0
+PRODUCTVERSION 5,6,0,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -38,10 +38,10 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileDescription", "ModOrbit 5.5"
-            VALUE "FileVersion", "5.5.0.0"
+            VALUE "FileDescription", "ModOrbit 5.6"
+            VALUE "FileVersion", "5.6.0.0"
             VALUE "ProductName", "ModOrbit"
-            VALUE "ProductVersion", "5.5"
+            VALUE "ProductVersion", "5.6"
         END
     END
     BLOCK "VarFileInfo"

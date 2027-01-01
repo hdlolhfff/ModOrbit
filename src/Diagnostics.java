@@ -7,7 +7,7 @@ import static java.nio.file.StandardOpenOption.*;
 
 // Local only. Flush each record so the last completed step survives a crash.
 final class Diagnostics {
-    static final String VERSION="5.5";
+    static final String VERSION="5.6";
     private static final long LIMIT=2L<<20;
     private static final Pattern QUERY=Pattern.compile("(https?://[^\\s?]+)\\?\\S+");
     private static final Pattern SECRET=Pattern.compile("(?i)(bearer|access[_-]?token|authorization|password|refresh[_-]?token)[\\s:=]+(?:(?:basic|bearer)\\s+)?[^\\s,]+");

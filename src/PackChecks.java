@@ -51,6 +51,31 @@ class PackChecks {
         Files.writeString(options,"version:3955\nfov:0.3\n");
         blocked(()->new PackPreset(t,PackPreset.Mode.BOTH,null));
     }
+    static void legacyImport(Path base)throws Exception{
+        var pack=Files.createDirectory(base.resolve("upgrade"));
+        Files.createDirectories(pack.resolve("minecraft/mods"));
+        Files.writeString(pack.resolve("instance.cfg"),"name=Upgrade");
+        Files.writeString(pack.resolve("mmc-pack.json"),"""
+            {"components":[{"uid":"net.minecraft","version":"26.4.1"},{"uid":"net.fabricmc.fabric-loader","version":"0.20.1"}]}
+            """);
+        var target=Target.open(pack);
+        var game=target.root();
+        byte[] data=PortablePreset.bar(target.game());
+        var bar=Files.write(game.resolve("hotbar.nbt"),data);
+        String row="ABSENT  "+ManagedJars.hash(data,"SHA-512")+"  hotbar.nbt\n";
+        var archive=LegacyBackupChecks.legacy(game,row);
+        String original="version:5141\nchatOpacity:1.0\nimprovedTransparency:false\nother:keep\n";
+        var options=Files.writeString(game.resolve("options.txt"),original);
+        var both=new PackPreset(target,PackPreset.Mode.BOTH,null);
+        check(both.bar==null&&!both.change.summary().isEmpty());
+        both.apply(s->{});
+        check(Files.readString(options).equals("version:5141\nchatOpacity:0.6\nimprovedTransparency:true\nother:keep\n"));
+        check(Files.readString(archive.resolve("recovery.txt")).equals(row));
+        check(Arrays.equals(Files.readAllBytes(bar),data));
+        var repeat=new PackPreset(target,PackPreset.Mode.BOTH,null);
+        check(repeat.bar==null&&repeat.change.summary().isEmpty());
+        repeat.apply(s->{});
+    }
     static boolean same(Path p,String text){
         try{return Files.size(p)==text.length()&&Files.readString(p).equals(text);}
         catch(IOException e){return false;}
@@ -58,6 +83,7 @@ class PackChecks {
     public static void main(String[] args)throws Exception{
         Path base=Files.createTempDirectory("packs-").toRealPath();
         try{
+            legacyImport(base);
             for(String loader:List.of("forge","neoforge","quilt","fabric","other")){
                 var root=Files.createDirectories(base.resolve(loader));
                 var uid=Target.LOADERS.entrySet().stream().filter(e->e.getValue().equals(loader))

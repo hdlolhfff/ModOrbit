@@ -1,4 +1,4 @@
-# ModOrbit 5.5 standalone Windows x64 EXE
+# ModOrbit 5.6 standalone Windows x64 EXE
 
 The standalone launcher embeds every file from the current ModOrbit app image, including the native jpackage launcher, the app JAR and its Java runtime. The wrapper is a native Windows x64 executable. Its manifest requests administrator access at startup. The bundled app inherits that access for mod checks and installation, settings and hotbar imports. Cancelling the Windows prompt cancels startup. Running the JAR directly uses the permissions of the calling process. The launcher uses the standard Windows system libraries, including the Compression API and CNG. It has no installer or runtime download. The app's usual online mod lookups still run when requested in ModOrbit.
 

@@ -1,14 +1,14 @@
-## ModOrbit 5.5
+## ModOrbit 5.6
 
-- Windows now asks for administrator access when you open the standalone EXE. Approve the prompt to run mod checks, installs and imports. Check the selected instance if you enter credentials for a different Windows account.
-- Fixed a Windows issue that could leave an existing settings or hotbar file unreadable after replacement. ModOrbit now preserves the original Windows access rules for the file. Backups remain private.
-- If a previous import stopped with a permissions error, preserve its backup folder and review the original and live files before retrying. This update prevents new failures and leaves earlier backups intact.
+- Fixed the “Unresolved archive” error on macOS and Windows when an older, completed settings or hotbar backup has `recovery.txt` instead of `PLAN`. You can leave those backups in place and retry the import.
+- ModOrbit verifies the old backup records and saved originals without changing them. Subsequent changes to Minecraft settings are fine.
+- Interrupted imports and damaged backups still stop the operation. The error now points to the relevant files and no longer suggests looking for a backup that was never started.
 
 ### Downloads
 
-- **Apple Silicon Mac** — Extract `Mod-Orbit-Version-5.5-macOS-arm64.zip` and open the app. It is ad-hoc signed and unnotarized.
-- **Windows x64** — Run `Mod-Orbit-Version-5.5.exe`. It is unsigned.
+- **Apple Silicon Mac** — Extract `Mod-Orbit-Version-5.6-macOS-arm64.zip` and open the app. It is ad-hoc signed and unnotarized.
+- **Windows x64** — Run `Mod-Orbit-Version-5.6.exe`. The EXE is unsigned and requests administrator access. Check the selected instance if you use a different Windows account.
 
-Both downloads include Java, the personal settings preset and the saved hotbar. The source archives omit the personal hotbar. Keep these personalized builds private. Use `SHA256SUMS.txt` to verify the downloads.
+Both downloads include Java and the same built-in hotbar as 5.5. The source archives omit the hotbar. Verify downloads with `SHA256SUMS.txt` before opening them.
 
-Close Minecraft first and review the destination before confirming. ModOrbit backs up settings and hotbars it replaces. Shared folders affect every instance using them. Mod previews cannot guarantee in-game compatibility.
+Close Minecraft before importing and check the destination. Changes to a shared game folder affect every instance using it.

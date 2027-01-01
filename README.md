@@ -1,4 +1,4 @@
-# ModOrbit 5.5
+# ModOrbit 5.6
 
 ModOrbit previews and installs client mods into existing Minecraft Java Edition instances using Fabric, Forge, NeoForge or Quilt.
 
@@ -9,6 +9,12 @@ ModOrbit detects OneClient and Prism instances. Browse can also read CurseForge 
 **Imports** opens automatically for non-Fabric packs. Choose **Import hotbar**, **Import settings** or **Import both**. Review the destination, especially for shared game folders. ModOrbit backs up files it replaces. Importing settings sets GUI Scale to 3× where supported. You can change it later in Minecraft’s Video Settings. Imports merge compatible Minecraft options and leave mod-specific configs alone. The three import buttons use the bundled preset directly. The original Minecraft 1.21.11 hotbar is included unchanged. Earlier releases get a converted copy with the same nine rows. Newer items and effects can be omitted or simplified. Later releases get the original file for Minecraft to upgrade. The separate file import under Tools is for manual use.
 
 Switch to **Mods** for downloads. Preview checks release tags, loader manifests, dependencies and file hashes. The catalog version is a reference, and Activity shows which releases match your pack. Forge and NeoForge use separate manifests and version ranges. NeoForge also checks its language loader version against its Maven metadata. Quilt requires an explicit Quilt release tag and may have few verified matches. Unverifiable dependencies are skipped. Close Minecraft before installing. Non-Fabric mod installs leave settings and hotbars alone.
+
+### Settings backups in 5.6
+
+You can leave completed ModOrbit 2.x and 3.x backups in the game folder. On macOS and Windows, ModOrbit checks the older `recovery.txt` record and any files in `originals` before importing. Minecraft can change your preferences after the original import. Those changes do not invalidate the backup.
+
+If an import stops with **Unresolved archive**, close Minecraft and other copies of ModOrbit. Keep the live files and the entire backup. An older backup with a `pending` folder may be unfinished. Compare `recovery.txt` with `originals` and the live files. For a newer backup, review `PLAN`, `original-N`, `exchange-N` and `COMPLETE`. Resolve any missing or conflicting files before retrying. ModOrbit leaves these folders intact.
 
 ## Getting started
 
@@ -102,6 +108,6 @@ The hotbar must have the target release’s DataVersion. ModOrbit skips an unava
 Use JDK 25 and Python 3.11 or newer on the target OS. The first build fetches checksum-pinned dependencies from Maven Central. Build outputs are platform-specific. Run these commands from the repository root.
 
 - Apple Silicon macOS — `bash build.sh package` produces `packages/ModOrbit.app`. Specify a fresh destination after `package` for a rebuild.
-- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.5.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
+- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.6.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
 
 Omit `package` for just `dist/ModOrbit.jar`. Include `--enable-native-access=ALL-UNNAMED` when running a JAR directly. The packaging commands do not run runtime or Minecraft compatibility tests.
