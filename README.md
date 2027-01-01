@@ -105,6 +105,8 @@ The hotbar must have the target release’s DataVersion. ModOrbit skips an unava
 
 ## Build
 
+The `VERSION` file supplies the app version, native package metadata and the number displayed on both launcher icons. The release workflow checks the packaged icons against that version.
+
 Use JDK 25 and Python 3.11 or newer on the target OS. The first build fetches checksum-pinned dependencies from Maven Central. Build outputs are platform-specific. Run these commands from the repository root.
 
 - Apple Silicon macOS — `bash build.sh package` produces `packages/ModOrbit.app`. Specify a fresh destination after `package` for a rebuild.

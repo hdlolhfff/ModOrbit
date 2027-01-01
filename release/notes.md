@@ -3,6 +3,7 @@
 - Fixed the “Unresolved archive” error on macOS and Windows when an older, completed settings or hotbar backup has `recovery.txt` instead of `PLAN`. You can leave those backups in place and retry the import.
 - ModOrbit verifies the old backup records and saved originals without changing them. Subsequent changes to Minecraft settings are fine.
 - Interrupted imports and damaged backups still stop the operation. The error now points to the relevant files and no longer suggests looking for a backup that was never started.
+- Updated the Mac and Windows launcher icons to display 5.6. If your 5.6 icon says 5.5, download the refreshed build and replace the earlier copy.
 
 ### Downloads
 

@@ -1,8 +1,8 @@
-name: ModOrbit 5.6 Windows and macOS
+name: ModOrbit Windows and macOS
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'inventory.json', 'assets/**', 'loader_dependencies.py', 'ANTLR-LICENSE.txt', '.github/workflows/version-5.yml', 'windows/**', 'standalone/**', 'build.cmd']
+    paths: ['src/**', 'inventory.json', 'assets/**', 'loader_dependencies.py', 'ANTLR-LICENSE.txt', '.github/workflows/version-5.yml', 'windows/**', 'standalone/**', 'build.cmd', 'build.sh', 'release/**', 'VERSION']
   workflow_dispatch:
     inputs:
       mac_asset:
@@ -82,7 +82,12 @@ jobs:
             python -c "import pathlib,zipfile; p=pathlib.Path('presets/1.21.11/hotbar.nbt'); assert zipfile.ZipFile('dist/ModOrbit.jar').read(p.as_posix())==p.read_bytes()"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          if ((Get-Item .\dist\Mod-Orbit-Version-5.6.exe).VersionInfo.ProductVersion -ne "5.6") { throw "Unexpected EXE version" }
+          $version = python release/version.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Get-Item "dist/Mod-Orbit-Version-$version.exe"
+          if ($exe.VersionInfo.ProductVersion -ne $version) { throw "Unexpected EXE version" }
+          python release/check_icons.py $exe.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $files = Get-ChildItem src\*.java | Where-Object Name -ne 'PinnedDirectory.java'
           javac -cp "dist\ModOrbit.jar" -proc:none --release 25 -encoding UTF-8 -d work\checks $files.FullName windows\PinnedDirectory.java windows\WindowsExchangeChecks.java
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -93,14 +98,14 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           $png = Join-Path $env:RUNNER_TEMP "modorbit-smoke.png"
-          $p = Start-Process -FilePath .\dist\Mod-Orbit-Version-5.6.exe -ArgumentList '--smoke', ('"' + $png + '"') -PassThru
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke', ('"' + $png + '"') -PassThru
           if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0 -or !(Test-Path $png)) { throw "EXE startup check failed" }
-          Get-FileHash dist\Mod-Orbit-Version-5.6.exe
+          Get-FileHash $exe.FullName
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
           name: windows-x64
-          path: dist/Mod-Orbit-Version-5.6.exe
+          path: dist/Mod-Orbit-Version-*.exe
           if-no-files-found: error
 
   mac:
@@ -136,7 +141,8 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          stem=Mod-Orbit-Version-5.6
+          version=$(python3 release/version.py)
+          stem="Mod-Orbit-Version-$version"
           mv packages/ModOrbit.app "packages/$stem.app"
           codesign --force --deep --sign - "packages/$stem.app"
           ditto -c -k --sequesterRsrc --keepParent "packages/$stem.app" "dist/$stem-macOS-arm64.zip"
@@ -144,12 +150,13 @@ jobs:
           app="work/check/$stem.app"
           codesign --verify --deep --strict "$app"
           lipo "$app/Contents/MacOS/ModOrbit" -verify_arch arm64
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 5.6
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+          python3 release/check_icons.py "$app"
           cmp dist/ModOrbit.jar "$app/Contents/app/ModOrbit.jar"
           "$app/Contents/MacOS/ModOrbit" --smoke "$PWD/work/smoke.png"
           test -s work/smoke.png
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm64
-          path: dist/Mod-Orbit-Version-5.6-macOS-arm64.zip
+          path: dist/Mod-Orbit-Version-*-macOS-arm64.zip
           if-no-files-found: error
