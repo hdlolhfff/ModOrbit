@@ -57,7 +57,7 @@ Mod Loading Screen is excluded from all selections and new dependencies. If an o
 
 Close Minecraft and choose **Main options…**. Without a selection this opens OneClient’s main `.minecraft/options.txt`. With a target selected, choose the main file or the instance’s settings. Shared OneClient clusters use the default or named shared game folder. Dedicated clusters, Prism and standalone targets use their own game folder. Launch the game once if its options file does not exist yet.
 
-Search and edit values after the first colon or use **Import options…** to merge matching keys from another options file. Imports preserve the local version, display overrides, graphics backend, audio device and platform-specific preferences. Review the destination and changes before saving. ModOrbit keeps a sibling `options-<id>.bak` and refuses to replace a changed or redirected file. Values are plain Minecraft text and are not validated against each game version.
+Search and edit values after the first colon or use **Import options…** to merge matching keys from another options file. Imports preserve the local version, display overrides, graphics backend, audio device and platform-specific preferences. Review the destination and changes before saving. ModOrbit saves the original in `modorbit-settings-backup-<id>/original-0` beside the options file. It refuses to replace a changed or redirected file. Values are plain Minecraft text and are not validated against each game version.
 
 ## OneClient
 
@@ -99,7 +99,7 @@ Mojang and Modrinth lookups require network access. Downloads are limited to 128
 
 ### Saved hotbars
 
-Personal builds include the 1.21.11 hotbar directly in the app. The build scripts include `presets/1.21.11/hotbar.nbt` when present. This file is intentionally ignored by Git. To make a matching Windows release, run the Windows workflow with the private Mac ZIP release asset ID and its SHA-256 checksum. The workflow reads only the 1.21.11 hotbar from the packaged JAR and checks that the Windows JAR contains the same bytes. Treat the personalized app and JAR as private because saved items can include text, profiles and commands. Options are built from the reviewed `PersonalPreset` values. Raw launcher files and server history are excluded. A local `modorbit-hotbars/<game>/hotbar.nbt` overrides the bundled hotbar. For releases without a bundled hotbar the app falls back to OneClient’s main `.minecraft/hotbar.nbt` if compatible.
+Personal builds include the 1.21.11 hotbar directly in the app. The build scripts include `presets/1.21.11/hotbar.nbt` when present. This file is intentionally ignored by Git. The [release workflow](.github/workflows/version-5.yml) takes the asset ID and SHA-256 of a previous Mac release ZIP. It checks the ZIP, then uses the same bundled 1.21.11 hotbar for both macOS and Windows. For 5.6 the source was the published 5.5 ZIP. Keep any custom builds private if your saved items include personal text, profiles or commands. Options are built from the reviewed `PersonalPreset` values. Raw launcher files and server history are excluded. A local `modorbit-hotbars/<game>/hotbar.nbt` overrides the bundled hotbar. For releases without a bundled hotbar the app falls back to OneClient’s main `.minecraft/hotbar.nbt` if compatible.
 
 The hotbar must have the target release’s DataVersion. ModOrbit skips an unavailable or incompatible source, keeps an identical copy and backs up a different destination before replacing it. The separate **Import hotbar** action for dedicated folders keeps a different existing hotbar active and saves the candidate separately.
 
@@ -108,6 +108,6 @@ The hotbar must have the target release’s DataVersion. ModOrbit skips an unava
 Use JDK 25 and Python 3.11 or newer on the target OS. The first build fetches checksum-pinned dependencies from Maven Central. Build outputs are platform-specific. Run these commands from the repository root.
 
 - Apple Silicon macOS — `bash build.sh package` produces `packages/ModOrbit.app`. Specify a fresh destination after `package` for a rebuild.
-- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.6.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [Windows workflow](.github/workflows/version-5.yml).
+- Windows x64 — `build.cmd package` from an x64 Visual Studio developer prompt produces `dist/Mod-Orbit-Version-5.6.exe`. Requires Visual C++ tools, Windows SDK and Python 3.11 or newer. See the [release workflow](.github/workflows/version-5.yml).
 
 Omit `package` for just `dist/ModOrbit.jar`. Include `--enable-native-access=ALL-UNNAMED` when running a JAR directly. The packaging commands do not run runtime or Minecraft compatibility tests.
