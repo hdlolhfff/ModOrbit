@@ -1,4 +1,4 @@
-"""Build the native x64 standalone launcher from the current ModOrbit 5.5 app image."""
+"""Build the native x64 standalone launcher from the current ModOrbit app image."""
 
 import argparse
 import ctypes
@@ -18,7 +18,7 @@ ERROR_INSUFFICIENT_BUFFER = 122
 
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="5.5.0.0" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
+  <assemblyIdentity version="{file_version}" processorArchitecture="amd64" name="ModOrbit.Portable" type="win32" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
       <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
@@ -29,8 +29,8 @@ MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 VERSION_INFO = r"""
 1 VERSIONINFO
-FILEVERSION 5,5,0,0
-PRODUCTVERSION 5,5,0,0
+FILEVERSION {numeric_version}
+PRODUCTVERSION {numeric_version}
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -38,10 +38,10 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileDescription", "ModOrbit 5.5"
-            VALUE "FileVersion", "5.5.0.0"
+            VALUE "FileDescription", "ModOrbit {version}"
+            VALUE "FileVersion", "{file_version}"
             VALUE "ProductName", "ModOrbit"
-            VALUE "ProductVersion", "5.5"
+            VALUE "ProductVersion", "{version}"
         END
     END
     BLOCK "VarFileInfo"
@@ -118,8 +118,15 @@ def make_payload(source, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, type=Path)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--icon", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args=parser.parse_args()
+    parts = args.version.split(".")
+    if len(parts) not in (2, 3) or any(not v.isdecimal() or int(v) > 65535 for v in parts):
+        parser.error("Invalid application version")
+    parts += ["0"] * (4 - len(parts))
+    info = dict(version=args.version, file_version=".".join(parts), numeric_version=",".join(parts))
     image,output=args.image.resolve(),args.output.resolve()
     if image.name!="ModOrbit" or not (image/"ModOrbit.exe").is_file():
         parser.error("Expected a ModOrbit jpackage image")
@@ -134,11 +141,11 @@ def main():
                 if file.is_file():
                     z.write(file,file.relative_to(image.parent).as_posix())
         make_payload(source, work)
-        (work / "launcher.manifest").write_text(MANIFEST, encoding="utf-8")
-        shutil.copyfile(here.parent / "assets" / "ModOrbit.ico", work / "ModOrbit.ico")
+        (work / "launcher.manifest").write_text(MANIFEST.format(**info), encoding="utf-8")
+        shutil.copyfile(args.icon, work / "ModOrbit.ico")
         (work / "launcher.rc").write_text(
             '1 ICON "ModOrbit.ico"\n1 24 "launcher.manifest"\n101 RCDATA "payload.bin"\n102 RCDATA "payload.sha256"\n'
-            + VERSION_INFO, encoding="ascii"
+            + VERSION_INFO.format(**info), encoding="ascii"
         )
         subprocess.run(["rc.exe","/nologo","launcher.rc"],cwd=work,check=True)
         subprocess.run(["cl.exe","/nologo","/std:c++20","/EHsc","/O2","/MT","/D_WIN32_WINNT=0x0A00",
