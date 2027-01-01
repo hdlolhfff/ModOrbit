@@ -1,88 +1,82 @@
-name: ModOrbit 5.5 Windows standalone
+name: ModOrbit Windows and macOS
+run-name: ModOrbit • ${{ github.event_name == 'workflow_dispatch' && 'preview' || github.ref_name }} ${{ inputs.version }}
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'inventory.json', 'assets/**', 'loader_dependencies.py', 'ANTLR-LICENSE.txt', '.github/workflows/version-5.yml', 'windows/**', 'standalone/**', 'build.cmd']
+    tags: ['[0-9]*.[0-9]*', 'v[0-9]*.[0-9]*']
+    paths: ['src/**', 'inventory.json', 'assets/**', 'loader_dependencies.py', 'ANTLR-LICENSE.txt', '.github/workflows/version-5.yml', 'windows/**', 'standalone/**', 'release/**', 'VERSION', 'build.cmd', 'build.sh']
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
-      mac_asset:
-        description: Private Mac release ZIP asset ID
+      version:
+        description: 'Test version, e.g. 5.6.1 (build only, never publishes)'
         type: string
-        required: true
-      mac_sha256:
-        description: Expected SHA-256 of the Mac release ZIP
-        type: string
-        required: true
+        required: false
+
 permissions:
   contents: read
+concurrency:
+  group: modorbit-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  draft:
-    if: github.event_name == 'workflow_dispatch'
+  plan:
+    if: github.event.deleted != true
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # GitHub requires write access for unpublished assets. Never check out or run project code here.
-    permissions:
-      contents: write
-    steps:
-      - name: Verify draft release ZIP
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MAC_ASSET: ${{ inputs.mac_asset }}
-          MAC_SHA256: ${{ inputs.mac_sha256 }}
-        shell: python
-        run: |
-          import hashlib, os, pathlib, re, subprocess
-          asset = os.environ["MAC_ASSET"]
-          if not re.fullmatch("[0-9]+", asset):
-              raise ValueError("Expected a release asset ID")
-          url = f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases/assets/{asset}'
-          data = subprocess.check_output(["gh", "api", "-H", "Accept: application/octet-stream", url])
-          if hashlib.sha256(data).hexdigest() != os.environ["MAC_SHA256"]:
-              raise ValueError("Mac ZIP checksum mismatch")
-          pathlib.Path("mac.zip").write_bytes(data)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: verified-mac-zip
-          path: mac.zip
-          retention-days: 1
-          if-no-files-found: error
-  windows:
-    needs: draft
-    if: "!cancelled() && (github.event_name == 'push' || needs.draft.result == 'success')"
-    runs-on: windows-2025
-    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      commit: ${{ steps.plan.outputs.commit }}
+      packages: ${{ steps.plan.outputs.packages }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - id: plan
+        env:
+          MODORBIT_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || (github.event_name != 'workflow_dispatch' && github.ref_type == 'tag' && github.ref_name) || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 release/version.py)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          packages=true
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == branch ]]; then
+            packages=false
+          elif [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            # The GitHub release editor can emit both a tag and a release event.
+            if gh release view "$GITHUB_REF_NAME" --json assets,isDraft > work-release.json 2>/dev/null &&
+               jq -e --arg stem "Mod-Orbit-Version-$version" '
+                 (.isDraft == false) and
+                 ([.assets[].name] | contains([$stem+".exe", $stem+"-macOS-arm64.zip", "SHA256SUMS.txt"]))
+               ' work-release.json >/dev/null; then
+              echo "Already published $GITHUB_REF_NAME"
+              exit 0
+            fi
+          fi
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.packages != ''
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      MODORBIT_VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
-      - uses: actions/download-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: verified-mac-zip
-          path: work
-      - name: Load matching personal preset for release builds
-        if: github.event_name == 'workflow_dispatch'
-        shell: python
-        run: |
-          import io, pathlib, re, zipfile
-          data = pathlib.Path("work/mac.zip").read_bytes()
-          path = pathlib.Path("presets/1.21.11/hotbar.nbt")
-          with zipfile.ZipFile(io.BytesIO(data)) as archive:
-              # A Windows-only fix can reuse the preset from a verified earlier Mac build.
-              jars = [n for n in archive.namelist() if re.fullmatch(
-                  r"Mod-Orbit-Version-[0-9]+(?:\.[0-9]+)+\.app/Contents/app/ModOrbit\.jar", n)]
-              if len(jars) != 1:
-                  raise ValueError("Expected one ModOrbit app in the verified ZIP")
-              jar = archive.read(jars[0])
-          with zipfile.ZipFile(io.BytesIO(jar)) as app:
-              hotbar = app.read(path.as_posix())
-          path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_bytes(hotbar)
-      - name: Build standalone Windows x64 executable
+      - name: Restore the published hotbar
+        if: needs.plan.outputs.packages == 'true'
+        run: python release/preset.py
+      - name: Build Windows x64
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -90,29 +84,155 @@ jobs:
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           & .\build.cmd package
           exit $LASTEXITCODE
-      - name: Check packaged preset, concurrent writes and EXE startup
+      - name: Check version, imports, parallel writes and startup
         shell: pwsh
         run: |
-          if (Test-Path presets/1.21.11/hotbar.nbt) {
-            python -c "import pathlib,zipfile; p=pathlib.Path('presets/1.21.11/hotbar.nbt'); assert zipfile.ZipFile('dist/ModOrbit.jar').read(p.as_posix())==p.read_bytes()"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
+          $exe = Get-Item "dist/Mod-Orbit-Version-$env:MODORBIT_VERSION.exe"
+          if ($exe.VersionInfo.ProductVersion -ne $env:MODORBIT_VERSION) { throw "Wrong EXE version" }
           $files = Get-ChildItem src\*.java | Where-Object Name -ne 'PinnedDirectory.java'
           javac -cp "dist\ModOrbit.jar" -proc:none --release 25 -encoding UTF-8 -d work\checks $files.FullName windows\PinnedDirectory.java windows\WindowsExchangeChecks.java
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @('WindowsExchangeChecks','ParallelInstallChecks','PortableChecks','ReleaseChecks')
-          if (Test-Path presets/1.21.11/hotbar.nbt) { $tests += 'PackChecks' }
+          if (Test-Path presets/1.21.11/hotbar.nbt) {
+            python release/preset.py dist/ModOrbit.jar
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $tests += 'PackChecks'
+          }
           foreach ($test in $tests) {
             java --enable-native-access=ALL-UNNAMED -Xmx3g -cp "dist\ModOrbit.jar;work\checks" $test
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           $png = Join-Path $env:RUNNER_TEMP "modorbit-smoke.png"
-          $p = Start-Process -FilePath .\dist\Mod-Orbit-Version-5.5.exe -ArgumentList '--smoke', ('"' + $png + '"') -PassThru
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke', ('"' + $png + '"') -PassThru
           if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0 -or !(Test-Path $png)) { throw "EXE startup check failed" }
-          Get-FileHash dist\Mod-Orbit-Version-5.5.exe
+      - uses: actions/upload-artifact@v4
+        if: needs.plan.outputs.packages == 'true'
+        with:
+          name: windows-x64
+          path: dist/Mod-Orbit-Version-${{ env.MODORBIT_VERSION }}.exe
+          if-no-files-found: error
+
+  mac:
+    needs: plan
+    if: needs.plan.outputs.packages == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      MODORBIT_VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          architecture: aarch64
+      - name: Build and ad-hoc sign Apple Silicon app
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          python3 release/preset.py
+          bash build.sh package
+          stem="Mod-Orbit-Version-$MODORBIT_VERSION"
+          app="packages/$stem.app"
+          mv packages/ModOrbit.app "$app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$MODORBIT_VERSION"
+          python3 release/preset.py "$app/Contents/app/ModOrbit.jar"
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$stem-macOS-arm64.zip"
+      - name: Verify signature, architecture and startup from the ZIP
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          stem="Mod-Orbit-Version-$MODORBIT_VERSION"
+          ditto -x -k "dist/$stem-macOS-arm64.zip" work/check
+          app="work/check/$stem.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/ModOrbit" -verify_arch arm64
+          "$app/Contents/MacOS/ModOrbit" --smoke "$PWD/work/smoke.png"
+          test -s work/smoke.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist/Mod-Orbit-Version-${{ env.MODORBIT_VERSION }}-macOS-arm64.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # This job never checks out or executes code from the release.
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64
+          path: packages
+      - name: Verify both packages and generate SHA256SUMS.txt
+        working-directory: packages
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          stem="Mod-Orbit-Version-$VERSION"
+          test -s "$stem.exe"
+          test -s "$stem-macOS-arm64.zip"
+          unzip -tq "$stem-macOS-arm64.zip"
+          sha256sum "$stem-macOS-arm64.zip" "$stem.exe" | tee SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: windows-x64
-          path: dist/Mod-Orbit-Version-5.5.exe
+          name: checksums
+          path: packages/SHA256SUMS.txt
           if-no-files-found: error
+      - name: Publish verified downloads for the original tag
+        if: github.ref_type == 'tag' && (github.event_name == 'push' || github.event_name == 'release')
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          [[ "$tag" == "$VERSION" || "$tag" == "v$VERSION" ]]
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha)" = "$EXPECTED_COMMIT"
+          stem="Mod-Orbit-Version-$VERSION"
+          files=("$stem.exe" "$stem-macOS-arm64.zip" SHA256SUMS.txt)
+          if gh release view "$tag" --json assets,isDraft > before.json 2>/dev/null; then
+            # Keep release notes and other assets entered in GitHub. Never replace a download.
+            missing=()
+            for file in "${files[@]}"; do
+              digest=$(jq -r --arg name "$file" '.assets[] | select(.name==$name) | .digest' before.json)
+              if [[ -z "$digest" ]]; then
+                missing+=("$file")
+              elif [[ "$digest" != "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]]; then
+                echo "::error::Refusing to overwrite $file"
+                exit 1
+              fi
+            done
+            if (( ${#missing[@]} )); then gh release upload "$tag" "${missing[@]}"; fi
+            if jq -e .isDraft before.json >/dev/null; then
+              gh release edit "$tag" --draft=false --verify-tag
+            fi
+          else
+            notes='Download the unsigned Windows x64 EXE or the ad-hoc signed, unnotarized Apple Silicon ZIP. Both include Java and the bundled preset. Verify your download with SHA256SUMS.txt before opening it. The Windows app requests administrator access.'
+            gh release create "$tag" --verify-tag --title "$stem" --generate-notes --notes "$notes" "${files[@]}"
+          fi
+          gh release view "$tag" --json assets,isDraft,url > published.json
+          for file in "${files[@]}"; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg name "$file" --arg digest "$digest" '
+              (.isDraft == false) and any(.assets[]; .name == $name and .digest == $digest)
+            ' published.json
+          done
+          jq -r .url published.json >> "$GITHUB_STEP_SUMMARY"
