@@ -44,7 +44,7 @@ final class SettingsWrite implements AutoCloseable {
     private final Map<PinnedDirectory,PinnedDirectory.Stamp> plans=new HashMap<>();
     private final Guard guard;
     private final Hook hook;
-    private final String name=PREFIX+UUID.randomUUID();
+    private String name;
     private String plan;
     private SettingsWrite(Guard guard,Hook hook){this.guard=guard;this.hook=hook;}
     private static void check(boolean ok,String reason)throws IOException{if(!ok)throw new IOException(reason);}
@@ -65,16 +65,24 @@ final class SettingsWrite implements AutoCloseable {
     }
     // A completed receipt is historical. Missing or inconsistent receipts block reuse.
     static void previous(PinnedDirectory root)throws IOException{
+        LegacySettingsBackup.requireIdle(root);
         for(String entry:root.names()){
             if(!entry.toLowerCase(Locale.ROOT).startsWith(PREFIX))continue;
+            boolean legacy=LegacySettingsBackup.named(entry);
             try(var old=new PinnedDirectory(root.path.resolve(entry))){
+                if(legacy){
+                    check(old.id.device()==root.id.device(),"Unexpected backup volume");
+                    LegacySettingsBackup.verify(old);
+                    continue;
+                }
                 old.privateArchive();
                 var plan=contents(old,"PLAN",old.find("PLAN"));
                 check(plan.startsWith(entry+"\n")&&contents(old,"COMPLETE",old.find("COMPLETE")).equals(hash(plan)+"\n"),
                     "Incomplete receipt");
             }catch(IOException e){
-                throw new IOException("Unresolved archive "+root.path.resolve(entry)+
-                    ". Preserve all versions and review PLAN before retrying. "+e.getMessage(),e);
+                String review=legacy?"recovery.txt and originals":"PLAN and COMPLETE";
+                throw new IOException("Unresolved archive "+entry+"\n"+e.getMessage()+
+                    "\nKeep all files and review "+review+" before retrying.\n"+root.path.resolve(entry),e);
             }
         }
     }
@@ -114,6 +122,7 @@ final class SettingsWrite implements AutoCloseable {
             match(parent,e.leaf(),e.before(),e.original());
         }
         SettingsCopy.uninterrupted();
+        name=PREFIX+UUID.randomUUID();
         for(Path root:roots.keySet()){
             var archive=opened.get(root).createArchive(name);
             archives.put(root,archive);
@@ -174,10 +183,10 @@ final class SettingsWrite implements AutoCloseable {
         var batch=new SettingsWrite(guard,hook);
         try(batch){return batch.run(List.copyOf(edits));}
         catch(IOException|RuntimeException failure){
-            String context=batch.archives.isEmpty()?"Check for "+batch.name:
-                "Some files may already have changed. Preserve "+batch.archivePaths()+
+            String context=batch.name==null?"":batch.archives.isEmpty()?"\nCheck for "+batch.name:
+                "\nSome files may already have changed. Preserve "+batch.archivePaths()+
                 ". Inspect PLAN, original-N, exchange-N and live files before retrying.";
-            throw new IOException("Settings stopped. "+failure.getMessage()+"\n"+context,failure);
+            throw new IOException("Settings stopped. "+failure.getMessage()+context,failure);
         }
     }
     public void close()throws IOException{
